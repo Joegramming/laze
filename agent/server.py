@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import suppress
 from ipaddress import ip_address
 from pathlib import Path
@@ -8,11 +9,12 @@ from aiohttp import WSCloseCode, WSMsgType, web
 
 from agent.controllers import ActionFailed
 from agent.pairing import Pairing, Phone
-from agent.protocol import InvalidMessage, parse_auth, parse_command, parse_pair
+from agent.protocol import InvalidMessage, parse_auth, parse_message, parse_pair
 
 PORT = 8765
 LOOPBACK = "127.0.0.1"
 AUTH_TIMEOUT_S = 5
+TOO_LATE_S = 2
 CLOSE_NOT_PAIRED = 4401  # the phone forgets its token
 CLOSE_NO_TOKEN = 4408
 CLOSE_UNAVAILABLE = 4503  # devices.json is damaged: the phone keeps its token
@@ -102,7 +104,7 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
         task.add_done_callback(tasks.discard)
 
     try:
-        await ws.send_json({"type": "hello"})
+        await ws.send_json({"type": "hello", "time": time.time()})
         start(send_changes(ws, controller, changed, lambda: phone in pairing.phones))
         async for msg in ws:
             # Checked every time: a removed phone's waiting commands must not run.
@@ -157,15 +159,21 @@ def failure(cmd_id: str, exc: Exception) -> dict:
 
 
 async def reply_to(msg, controller) -> tuple[dict, object]:
-    """Run a command. Return the reply, and a confirmation to wait for or None."""
+    """Answer a ping or run a command. Return the reply, and a confirmation to wait for or None."""
     try:
         if msg.type is not WSMsgType.TEXT:
             raise InvalidMessage("expected text")
-        cmd_id, action, args = parse_command(msg.data)
+        command = parse_message(msg.data)
     except InvalidMessage as exc:
         return {"type": "error", "code": "invalid", "message": str(exc)}, None
+    if command is None:
+        return {"type": "pong", "time": time.time()}, None
+    cmd_id, action, args, sent = command
     try:
-        # Safe: parse_command only returns names from the fixed list in protocol.py.
+        # After Wi-Fi drops, the network can still deliver old taps once it is back.
+        if not time.time() - sent < TOO_LATE_S:
+            raise ActionFailed("That tap arrived too late, so Laze ignored it")
+        # Safe: parse_message only returns names from the fixed list in protocol.py.
         confirmation = await getattr(controller, action)(*args)
     except Exception as exc:
         return failure(cmd_id, exc), None

@@ -1,4 +1,5 @@
 import json
+from typing import NamedTuple
 
 # Each name is a method of the controller.
 ACTIONS = frozenset({
@@ -55,21 +56,32 @@ def parse_auth(raw: str) -> str:
     return _secret(msg["token"])
 
 
-def parse_command(raw: str) -> tuple[str, str, tuple[int, ...]]:
-    """Return (id, action, arguments), or raise InvalidMessage for anything else."""
+class Command(NamedTuple):
+    id: str
+    action: str
+    args: tuple[int, ...]
+    sent: float  # when it was tapped, on the laptop's clock as the phone knows it
+
+
+def parse_message(raw: str) -> Command | None:
+    """Return a command, or None for a ping. Raise InvalidMessage for anything else."""
     msg = _parse_json(raw)
+    if msg == {"type": "ping"}:
+        return None
     action = msg.get("action")
     if not isinstance(action, str) or action not in ACTIONS:
         raise InvalidMessage("unknown action")
     largest = LARGEST_VALUE.get(action)
-    _require(msg, "type", "id", "action", *(["value"] if largest else []))
+    _require(msg, "type", "id", "action", "sent", *(["value"] if largest else []))
     if msg["type"] != "cmd":
         raise InvalidMessage("unknown message type")
     if not isinstance(msg["id"], str) or not 1 <= len(msg["id"]) <= MAX_ID_LENGTH:
         raise InvalidMessage("invalid id")
-    if largest is None:
-        return msg["id"], action, ()
     # type(), not isinstance(): True counts as an int in Python.
+    if type(msg["sent"]) not in (int, float):
+        raise InvalidMessage("sent must be a number")
+    if largest is None:
+        return Command(msg["id"], action, (), msg["sent"])
     if type(msg["value"]) is not int or not 0 <= msg["value"] <= largest:
         raise InvalidMessage(f"value must be a whole number from 0 to {largest}")
-    return msg["id"], action, (msg["value"],)
+    return Command(msg["id"], action, (msg["value"],), msg["sent"])

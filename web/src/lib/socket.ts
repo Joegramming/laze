@@ -2,6 +2,9 @@ const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 8000;
 const OPEN_TIMEOUT_MS = 5000;
 const REPLY_TIMEOUT_MS = 4000;
+const PING_EVERY_MS = 2000;
+const SILENCE_MS = 7000; // long enough that one slow reply is not a lost connection
+const REOPEN_SILENCE_MS = 3000;
 const CLOSE_NOT_PAIRED = 4401;
 const CLOSE_UNAVAILABLE = 4503;
 
@@ -24,7 +27,8 @@ export type LaptopState = {
 };
 
 export type ServerMessage =
-  | { type: "hello" }
+  | { type: "hello"; time: number } // the laptop's clock, in seconds
+  | { type: "pong"; time: number }
   | LaptopState
   | { type: "ack"; id: string }
   | { type: "error"; id?: string; code: string; message: string };
@@ -48,6 +52,9 @@ export function connect(
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
+  let pingTimer: ReturnType<typeof setInterval> | undefined;
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let clock = { laptop: 0, phone: 0 }; // both read when the laptop last answered
   const unanswered = new Map<string, ReturnType<typeof setTimeout>>(); // by command id
   let dragging: string | null = null; // the unanswered sendNewest message
   let newest: Command | null = null; // the one to send after it
@@ -61,17 +68,40 @@ export function connect(
     s.onmessage = (event) => {
       if (s !== socket) return;
       const msg: ServerMessage = JSON.parse(event.data);
+      if (msg.type === "hello" || msg.type === "pong") clock = { laptop: msg.time, phone: Date.now() };
       if (msg.type === "hello") {
         clearTimeout(openTimer);
         ready = true;
         failures = 0;
         onStatus("online");
+        if (document.visibilityState === "visible") startPinging(SILENCE_MS);
+      } else if (msg.type === "pong") {
+        expectPong(SILENCE_MS);
       } else {
         if (msg.type !== "state" && msg.id) answered(msg.id);
         onMessage(msg);
       }
     };
     s.onclose = (event) => lost(s, event.code);
+  }
+
+  function expectPong(limit: number) {
+    clearTimeout(silenceTimer);
+    const s = socket;
+    silenceTimer = setTimeout(() => s && lost(s), limit);
+  }
+
+  function startPinging(limit: number) {
+    stopPinging();
+    const ping = () => socket?.send('{"type":"ping"}');
+    ping();
+    pingTimer = setInterval(ping, PING_EVERY_MS);
+    expectPong(limit);
+  }
+
+  function stopPinging() {
+    clearInterval(pingTimer);
+    clearTimeout(silenceTimer);
   }
 
   function answered(id: string) {
@@ -92,8 +122,10 @@ export function connect(
   function send(msg: Command) {
     const s = socket;
     if (!ready || s?.readyState !== WebSocket.OPEN) return;
-    s.send(JSON.stringify(msg));
-    unanswered.set(msg.id, setTimeout(() => lost(s), REPLY_TIMEOUT_MS));
+    const sent = clock.laptop + (Date.now() - clock.phone) / 1000;
+    s.send(JSON.stringify({ ...msg, sent })); // the laptop refuses it if it arrives late
+    unanswered.set(msg.id, setTimeout(() => onMessage(
+      { type: "error", code: "slow", message: "No answer from your laptop yet" }), REPLY_TIMEOUT_MS));
   }
 
   function sendNewest(msg: Command) {
@@ -113,6 +145,7 @@ export function connect(
     }
     socket = null;
     ready = false;
+    stopPinging();
     clearTimeout(openTimer);
     s.close();
     onStatus(code === CLOSE_UNAVAILABLE ? "unavailable" : "offline");
@@ -123,11 +156,15 @@ export function connect(
     retryTimer = setTimeout(open, Math.min(FIRST_RETRY_MS * 2 ** failures++, MAX_RETRY_MS));
   }
 
-  // Phones pause timers in the background, so retry as soon as the page is back.
+  // Phones pause timers in the background, so stop checking there and check at once on return.
   function wake() {
-    if (document.visibilityState === "visible" && socket === null) {
+    if (document.visibilityState !== "visible") {
+      stopPinging();
+    } else if (socket === null) {
       failures = 0;
       open();
+    } else if (ready) {
+      startPinging(REOPEN_SILENCE_MS);
     }
   }
 
@@ -136,6 +173,7 @@ export function connect(
     window.removeEventListener("online", wake);
     clearTimeout(retryTimer);
     clearTimeout(openTimer);
+    stopPinging();
     const s = socket;
     socket = null;
     ready = false;

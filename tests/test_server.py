@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import pytest
 from aiohttp import WSMsgType, WSServerHandshakeError, web
@@ -12,7 +13,7 @@ from agent.server import PAIRING, create_app, remove_phone
 HOST = "10.0.0.5"
 ORIGIN = f"http://{HOST}:8765"
 PHONE_ADDRESS = "10.0.0.7"
-PLAY = {"type": "cmd", "id": "c-1", "action": "play_pause"}
+PLAY = {"type": "cmd", "id": "c-1", "action": "play_pause", "sent": time.time() + 60}
 ACK = {"type": "ack", "id": "c-1"}
 
 
@@ -73,7 +74,8 @@ def pair_directly(pairing):
 async def connect(client, token):
     ws = await client.ws_connect("/ws", origin=ORIGIN)
     await ws.send_json({"type": "auth", "token": token})
-    assert await ws.receive_json(timeout=2) == {"type": "hello"}
+    hello = await ws.receive_json(timeout=2)
+    assert hello["type"] == "hello" and abs(hello["time"] - time.time()) < 1
     assert (await ws.receive_json(timeout=2))["type"] == "state"
     return ws
 
@@ -121,6 +123,38 @@ async def test_controller_failure_is_reported(client, controller, pairing):
     reply = await ws.receive_json(timeout=2)
     assert reply["code"] == "failed"
     assert "private detail" not in str(reply)
+
+
+async def test_ping_is_answered_with_the_laptops_clock(client, pairing):
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json({"type": "ping"})
+    pong = await ws.receive_json(timeout=2)
+    assert pong["type"] == "pong" and abs(pong["time"] - time.time()) < 1
+
+
+@pytest.mark.parametrize("age", [2.1, 3600, float("inf"), float("nan")])
+async def test_a_late_tap_is_refused(client, controller, pairing, age):
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json(PLAY | {"sent": time.time() - age})
+    reply = await ws.receive_json(timeout=2)
+    assert (reply["id"], reply["code"], controller.calls) == ("c-1", "failed", 0)
+    assert "too late" in reply["message"]
+    await ws.send_json(PLAY | {"sent": time.time() - 0.5})
+    assert await ws.receive_json(timeout=2) == ACK
+
+
+async def test_a_tap_that_waited_too_long_behind_another_is_refused(
+        client, controller, pairing, monkeypatch):
+    monkeypatch.setattr(server, "TOO_LATE_S", 0.05)
+    controller.gate = asyncio.Event()
+    ws = await connect(client, pair_directly(pairing)[1])
+    for _ in range(2):
+        await ws.send_json(PLAY | {"sent": time.time()})
+    await asyncio.sleep(0.1)
+    controller.gate.set()
+    assert await ws.receive_json(timeout=2) == ACK
+    assert "too late" in (await ws.receive_json(timeout=2))["message"]
+    assert controller.calls == 1
 
 
 async def test_action_message_reaches_the_phone(client, controller, pairing):
@@ -174,7 +208,7 @@ async def test_no_token_is_closed_in_time_with_no_message(client, controller, pa
 @pytest.mark.parametrize("address", ["127.0.0.1", PHONE_ADDRESS])
 @pytest.mark.parametrize("first", [
     json.dumps(PLAY), '{"type":"auth","token":"wrong"}', '{"type":"auth","token":""}',
-    '{"type":"auth","token":null}', '{"type":"hello"}', "junk", '{"type":"auth","token":"\\ud800"}',
+    '{"type":"auth","token":null}', '{"type":"hello"}', "junk", '{"type":"ping"}', '{"type":"auth","token":"\\ud800"}',
 ])
 async def test_wrong_first_message_is_refused(client, controller, pairing, monkeypatch, address, first):
     monkeypatch.setattr(web.BaseRequest, "remote", address)
