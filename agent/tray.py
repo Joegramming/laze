@@ -1,6 +1,6 @@
 """The tray icon and its windows.
 
-Three threads: the server's, the icon's and the windows'. Only the server's thread may
+Three threads: the server's, the icon's and the windows'. A fourth only looks for updates. Only the server's thread may
 touch phones and connections, so the windows hand it work through _ask and wait.
 """
 import asyncio
@@ -27,9 +27,12 @@ from pystray._util import win32
 from agent import __version__
 from agent.pairing import CODE_LIFETIME_S, Phone
 from agent.server import CONNECTED, PAIRING, PORT, remove_phone
+from agent.update import RELEASE_PAGE, newer_version
 
 START_LIMIT_S = 10
 ANSWER_LIMIT_S = 5
+UPDATE_DELAY_S = 5
+UPDATE_EVERY_S = 24 * 60 * 60
 
 log = logging.getLogger(__name__)
 
@@ -57,9 +60,11 @@ class Tray:
         self._app, self._host, self._log_file = app, host, log_file
         self._loop = asyncio.get_running_loop()
         self._stopping = False
+        self._closed = threading.Event()
         self._icon: pystray.Icon | None = None
         self._icon_shown = threading.Event()
         self._window: tk.Toplevel | None = None  # one at a time
+        self._update: str | None = None  # a newer version of Laze
         self._todo: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()  # for the windows' thread
         self._todo.put(self._open_first_window)
         self._loop.call_later(START_LIMIT_S, self._check_started)
@@ -84,6 +89,7 @@ class Tray:
     def close(self) -> None:
         """Take the icon away and end both threads. Call once the server has stopped."""
         self._stopping = True
+        self._closed.set()
         if self._icon:
             self._icon.stop()
         self._todo.put(lambda: self._root.quit())
@@ -116,6 +122,8 @@ class Tray:
             item("Pair a phone", lambda: self._todo.put(self._pair)),
             item("Remove a phone", lambda: self._todo.put(self._remove)),
             item("Open logs", lambda: self._todo.put(lambda: os.startfile(self._log_file))),
+            item(lambda _: f"Get Laze {self._update}", lambda: self._todo.put(lambda: os.startfile(RELEASE_PAGE)),
+                 visible=lambda _: self._update is not None),
             pystray.Menu.SEPARATOR,
             item("Quit", self.quit)))
         self._icon.run(setup=self._show_icon)
@@ -129,6 +137,26 @@ class Tray:
         except Exception as exc:
             log.exception("the tray icon failed")
             self._fail(exc)
+            return
+        # Daemon, and not in _threads: a slow network must never hold up Quit, or stop Laze.
+        threading.Thread(target=self._look_for_update, args=(icon,), daemon=True).start()
+
+    # --- the update thread
+
+    def _look_for_update(self, icon: pystray.Icon) -> None:
+        wait, update = UPDATE_DELAY_S, None
+        while not update:
+            if self._closed.wait(wait):
+                return
+            wait, update = UPDATE_EVERY_S, newer_version()
+        if self._closed.is_set():
+            return
+        self._update = update
+        try:
+            icon.update_menu()
+            icon.notify("Right-click the moon to open the download page.", f"Laze {update} is available")
+        except Exception:
+            log.exception("couldn't show the update notice")
 
     # --- the windows' thread
 

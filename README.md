@@ -64,6 +64,11 @@ Right-click the moon to pair or remove a phone, open the log, or quit.
 
 ## Updating
 
+Laze asks GitHub for the latest version shortly after it starts, then once a day.
+If there's a newer one, you get one notification, and the moon's menu gets a
+**Get Laze** item that opens the download page. Laze never downloads or installs
+it for you.
+
 Quit Laze and download the new zip from the
 [latest release](https://github.com/Joegramming/laze/releases/latest), as in step 2.
 Extract it, open the `laze` folder inside, and copy everything there into your old
@@ -105,6 +110,8 @@ Reserving both IP addresses in your router stops them from changing.
 - Only paired phones can control the laptop, and only with a fixed list of
   media actions.
 - Phones can be paired or removed only from the laptop itself.
+- Once running, Laze contacts only GitHub, to check for a new version. GitHub sees your
+  internet address, as with any website, but nothing about your phones or media.
 - **Traffic is not encrypted.** Someone able to capture traffic on your Wi-Fi
   could see what's playing, copy your phone's key and control your media.
   Removing the phone from the moon's menu makes its key useless.
