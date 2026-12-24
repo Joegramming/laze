@@ -1,6 +1,7 @@
 import pytest
 from aiohttp import WSServerHandshakeError
 
+from agent import server
 from agent.server import create_app
 
 ORIGIN = "http://127.0.0.1:8765"
@@ -16,6 +17,13 @@ class FakeController:
         self.calls += 1
         if self.error:
             raise self.error
+
+
+@pytest.fixture(autouse=True)
+def dist(tmp_path, monkeypatch):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("Laze")
+    monkeypatch.setattr(server, "DIST", tmp_path)
 
 
 @pytest.fixture
@@ -76,3 +84,24 @@ async def test_controller_failure_is_reported(client, controller):
         reply = await ws.receive_json(timeout=2)
     assert reply["code"] == "failed"
     assert "private detail" not in str(reply)
+
+
+async def test_lan_origin_is_allowed_only_when_opened_to_the_network(aiohttp_client, client, controller):
+    lan = "http://10.0.0.5:8765"
+    with pytest.raises(WSServerHandshakeError):
+        await client.ws_connect("/ws", origin=lan)
+    opened = await aiohttp_client(create_app(controller, "10.0.0.5", "10.0.0.9"))
+    async with opened.ws_connect("/ws", origin=lan) as ws:
+        await ws.send_json(PLAY)
+        assert (await ws.receive_json(timeout=2))["type"] == "ack"
+
+
+@pytest.mark.parametrize("path", ["/", "/ws", "/assets/x.js", "/missing"])
+async def test_other_devices_are_refused_everywhere(aiohttp_client, controller, path):
+    app = create_app(controller, "10.0.0.5", "10.0.0.9")
+    # The test connects from 127.0.0.1, so take that off the list to be a stranger.
+    app[server.DEVICES] = frozenset({"10.0.0.9"})
+    client = await aiohttp_client(app)
+    response = await client.get(path, headers={"Origin": ORIGIN, "X-Forwarded-For": "10.0.0.9"})
+    assert response.status == 403
+    assert controller.calls == 0
