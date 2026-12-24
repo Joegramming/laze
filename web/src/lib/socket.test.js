@@ -22,6 +22,8 @@ class FakeSocket {
 beforeEach(() => {
   mock.timers.reset();
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const ticks = Date.now; // only moves with mock.timers
+  performance.now = () => ticks();
   sockets = [];
   statuses = [];
   messages = [];
@@ -169,6 +171,16 @@ test("a tap says when it was made, on the laptop's clock", () => {
   mock.timers.tick(250);
   connection.send({ id: "b" });
   assert.deepEqual(sockets[0].commands.map((c) => c.sent), [1001.5, 5000.25]);
+});
+
+test("changing the phone's clock does not change when a tap was made", () => {
+  sockets[0].accept();
+  const now = Date.now;
+  for (const jump of [10000, -10000]) {
+    Date.now = () => now() + jump;
+    connection.send({ id: "a" });
+  }
+  assert.deepEqual(sockets[0].commands.map((c) => c.sent), [1000, 1000]);
 });
 
 function show(state) {

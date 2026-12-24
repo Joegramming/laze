@@ -54,7 +54,9 @@ export function connect(
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
-  let clock = { laptop: 0, phone: 0 }; // both read when the laptop last answered
+  // Both read when the laptop last answered. The phone side is a stopwatch, not its clock,
+  // so a clock that is wrong, or gets corrected, changes nothing.
+  let clock = { laptop: 0, phone: 0 };
   const unanswered = new Map<string, ReturnType<typeof setTimeout>>(); // by command id
   let dragging: string | null = null; // the unanswered sendNewest message
   let newest: Command | null = null; // the one to send after it
@@ -68,7 +70,7 @@ export function connect(
     s.onmessage = (event) => {
       if (s !== socket) return;
       const msg: ServerMessage = JSON.parse(event.data);
-      if (msg.type === "hello" || msg.type === "pong") clock = { laptop: msg.time, phone: Date.now() };
+      if (msg.type === "hello" || msg.type === "pong") clock = { laptop: msg.time, phone: performance.now() };
       if (msg.type === "hello") {
         clearTimeout(openTimer);
         ready = true;
@@ -122,7 +124,7 @@ export function connect(
   function send(msg: Command) {
     const s = socket;
     if (!ready || s?.readyState !== WebSocket.OPEN) return;
-    const sent = clock.laptop + (Date.now() - clock.phone) / 1000;
+    const sent = clock.laptop + (performance.now() - clock.phone) / 1000;
     s.send(JSON.stringify({ ...msg, sent })); // the laptop refuses it if it arrives late
     unanswered.set(msg.id, setTimeout(() => onMessage(
       { type: "error", code: "slow", message: "No answer from your laptop yet" }), REPLY_TIMEOUT_MS));
