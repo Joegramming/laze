@@ -13,7 +13,6 @@ your phone opens a web page that you pair once by scanning a QR code.
 - Windows 11
 - [Python](https://www.python.org/downloads/) 3.11 or newer (tested with 3.14).
   If its installer offers to add Python to PATH, say yes.
-- [Node.js](https://nodejs.org/) 22.12 or newer
 - A phone on the same Wi-Fi (tested on Android only). Guest networks often stop
   devices from reaching each other.
 
@@ -47,8 +46,9 @@ Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 
 **2. Start Laze.** Open the
 [latest release](https://github.com/Joegramming/laze/releases/latest) and download
-**Source code (zip)**. Extract it to a folder you'll keep, and double-click
-`laze.cmd` there. The first start needs internet and takes longer while it
+the zip named after the version, like `laze-1.3.0.zip`. Don't use **Source code
+(zip)**: it needs extra tools. Extract the zip to a folder you'll keep, open the
+`laze` folder inside it, and double-click `laze.cmd`. The first start needs internet and takes longer while it
 installs its packages. Its window then closes, and a moon icon appears near the
 clock, or behind the **^** arrow.
 
@@ -64,8 +64,11 @@ Right-click the moon to pair or remove a phone, open the log, or quit.
 
 ## Updating
 
-Quit Laze, download the latest release, and copy its files over the old ones.
-Then start `laze.cmd` again. Your phones stay paired.
+Quit Laze and download the new zip from the
+[latest release](https://github.com/Joegramming/laze/releases/latest), as in step 2.
+Extract it, open the `laze` folder inside, and copy everything there into your old
+Laze folder, replacing the files. Then start `laze.cmd` again. Your phones stay
+paired.
 
 ## If it doesn't work
 
@@ -119,7 +122,8 @@ Quit Laze, remove the firewall rule, then delete the Laze folder and
 
 ## Development
 
-Start Laze once first, so its packages are installed.
+Use a Git clone, not the release zip, and install [Node.js](https://nodejs.org/)
+22.12 or newer. Start Laze once first, so its packages are installed.
 
 ```powershell
 .venv\Scripts\python -m pytest
@@ -128,6 +132,9 @@ npm --prefix web run check
 ```
 
 `laze.cmd --local` lets only the laptop itself connect.
+
+`.venv\Scripts\python scripts\build_release.py` builds the release zip in `dist`,
+from the last commit.
 
 ## License
 
