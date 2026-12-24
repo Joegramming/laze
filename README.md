@@ -6,6 +6,8 @@ watching in bed: play/pause, skip, seek, volume, mute, and what's playing.
 There is no phone app to install. Laze runs as a tray icon on the laptop, and
 your phone opens a web page that you pair once by scanning a QR code.
 
+<img src="docs/phone.png" width="270" alt="The Laze page on a phone: title, time bar, volume and skip buttons above a large moon that plays and pauses">
+
 ## What you need
 
 - Windows 11
