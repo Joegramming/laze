@@ -71,6 +71,11 @@ Then start `laze.cmd` again. Your phones stay paired.
 
 - **The page doesn't open on your phone.** Check that the moon icon is there and
   both devices are on the same Wi-Fi. Then check for the problems below.
+- **You use a VPN on the laptop.** Laze uses your Wi-Fi or Ethernet address even
+  when a VPN is on, but some VPNs also block other devices on your network. If the
+  page doesn't open, turn on the VPN's "allow local network" setting (its name
+  varies), or turn the VPN off. If you changed the VPN while Laze was running,
+  quit Laze and start it again.
 - **The phone has a new IP address.** Update the rule with every phone's address,
   in PowerShell as administrator:
 
