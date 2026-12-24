@@ -1,20 +1,30 @@
+import asyncio
+import json
+
 import pytest
-from aiohttp import WSServerHandshakeError
+from aiohttp import WSMsgType, WSServerHandshakeError, web
 
 from agent import server
-from agent.server import create_app
+from agent.pairing import Pairing
+from agent.server import PAIRING, create_app, remove_phone
 
-ORIGIN = "http://127.0.0.1:8765"
+HOST = "10.0.0.5"
+ORIGIN = f"http://{HOST}:8765"
+PHONE_ADDRESS = "10.0.0.7"
 PLAY = {"type": "cmd", "id": "c-1", "action": "play_pause"}
+ACK = {"type": "ack", "id": "c-1"}
 
 
 class FakeController:
     def __init__(self):
         self.calls = 0
         self.error = None
+        self.gate = None
 
     async def play_pause(self):
         self.calls += 1
+        if self.gate:
+            await self.gate.wait()
         if self.error:
             raise self.error
 
@@ -24,6 +34,7 @@ def dist(tmp_path, monkeypatch):
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("Laze")
     monkeypatch.setattr(server, "DIST", tmp_path)
+    monkeypatch.setattr(server, "AUTH_TIMEOUT_S", 0.2)
 
 
 @pytest.fixture
@@ -32,76 +43,207 @@ def controller():
 
 
 @pytest.fixture
-async def client(aiohttp_client, controller):
-    return await aiohttp_client(create_app(controller))
+def pairing(tmp_path):
+    return Pairing(tmp_path / "devices.json")
 
 
-async def test_serves_page(client):
-    response = await client.get("/")
-    assert response.status == 200
-    assert "Laze" in await response.text()
+@pytest.fixture
+async def client(aiohttp_client, controller, pairing):
+    return await aiohttp_client(create_app(controller, pairing, HOST))
 
 
-async def test_play_pause(client, controller):
-    async with client.ws_connect("/ws", origin=ORIGIN) as ws:
-        await ws.send_json(PLAY)
-        assert await ws.receive_json(timeout=2) == {"type": "ack", "id": "c-1"}
+def pair_directly(pairing):
+    return pairing.redeem(pairing.new_code())
+
+
+async def connect(client, token):
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    await ws.send_json({"type": "auth", "token": token})
+    assert await ws.receive_json(timeout=2) == {"type": "hello"}
+    return ws
+
+
+async def assert_closed_silently(ws, code):
+    msg = await ws.receive(timeout=2)
+    assert (msg.type, ws.close_code) == (WSMsgType.CLOSE, code)
+
+
+async def request_pairing(client, code, origin=ORIGIN):
+    return await client.post("/api/pair", json={"code": code}, headers={"Origin": origin})
+
+
+# --- paired phones
+
+async def test_scan_then_control(client, controller, pairing):
+    response = await request_pairing(client, pairing.new_code())
+    ws = await connect(client, (await response.json())["token"])
+    await ws.send_json(PLAY)
+    assert await ws.receive_json(timeout=2) == ACK
     assert controller.calls == 1
 
 
-@pytest.mark.parametrize("origin", [
-    None, "null", "https://evil.example", "http://evil.example:8765",
-    "https://127.0.0.1:8765", "http://127.0.0.1:9999", "http://127.0.0.1:8765.evil.example",
-])
-async def test_refuses_other_origins(client, origin):
-    with pytest.raises(WSServerHandshakeError) as exc:
-        await client.ws_connect("/ws", origin=origin)
-    assert exc.value.status == 403
+async def test_phone_stays_paired_after_restart(aiohttp_client, controller, pairing):
+    _, token = pair_directly(pairing)
+    restarted = await aiohttp_client(create_app(controller, Pairing(pairing.path), HOST))
+    await connect(restarted, token)
 
 
-async def test_origin_matching_a_forged_host_is_refused(client):
-    with pytest.raises(WSServerHandshakeError) as exc:
-        await client.ws_connect("/ws", origin="http://evil.example:8765",
-                                headers={"Host": "evil.example:8765"})
-    assert exc.value.status == 403
+async def test_bad_messages_do_nothing_and_connection_survives(client, controller, pairing):
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json(PLAY | {"action": "shutdown"})
+    assert (await ws.receive_json(timeout=2))["code"] == "invalid"
+    await ws.send_bytes(b"play_pause")
+    assert (await ws.receive_json(timeout=2))["code"] == "invalid"
+    assert controller.calls == 0
+    await ws.send_json(PLAY)
+    assert await ws.receive_json(timeout=2) == ACK
 
 
-async def test_bad_messages_do_nothing_and_connection_survives(client, controller):
-    async with client.ws_connect("/ws", origin=ORIGIN) as ws:
-        await ws.send_json(PLAY | {"action": "shutdown"})
-        assert (await ws.receive_json(timeout=2))["code"] == "invalid"
-        await ws.send_bytes(b"play_pause")
-        assert (await ws.receive_json(timeout=2))["code"] == "invalid"
-        assert controller.calls == 0
-        await ws.send_json(PLAY)
-        assert (await ws.receive_json(timeout=2))["type"] == "ack"
-
-
-async def test_controller_failure_is_reported(client, controller):
+async def test_controller_failure_is_reported(client, controller, pairing):
     controller.error = OSError("private detail")
-    async with client.ws_connect("/ws", origin=ORIGIN) as ws:
-        await ws.send_json(PLAY)
-        reply = await ws.receive_json(timeout=2)
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json(PLAY)
+    reply = await ws.receive_json(timeout=2)
     assert reply["code"] == "failed"
     assert "private detail" not in str(reply)
 
 
-async def test_lan_origin_is_allowed_only_when_opened_to_the_network(aiohttp_client, client, controller):
-    lan = "http://10.0.0.5:8765"
-    with pytest.raises(WSServerHandshakeError):
-        await client.ws_connect("/ws", origin=lan)
-    opened = await aiohttp_client(create_app(controller, "10.0.0.5", "10.0.0.9"))
-    async with opened.ws_connect("/ws", origin=lan) as ws:
-        await ws.send_json(PLAY)
-        assert (await ws.receive_json(timeout=2))["type"] == "ack"
+# --- unpaired devices
 
-
-@pytest.mark.parametrize("path", ["/", "/ws", "/assets/x.js", "/missing"])
-async def test_other_devices_are_refused_everywhere(aiohttp_client, controller, path):
-    app = create_app(controller, "10.0.0.5", "10.0.0.9")
-    # The test connects from 127.0.0.1, so take that off the list to be a stranger.
-    app[server.DEVICES] = frozenset({"10.0.0.9"})
-    client = await aiohttp_client(app)
-    response = await client.get(path, headers={"Origin": ORIGIN, "X-Forwarded-For": "10.0.0.9"})
-    assert response.status == 403
+@pytest.mark.parametrize("address", ["127.0.0.1", PHONE_ADDRESS])
+async def test_no_token_is_closed_in_time_with_no_message(client, controller, pairing, monkeypatch, address):
+    monkeypatch.setattr(web.BaseRequest, "remote", address)
+    pair_directly(pairing)
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    await assert_closed_silently(ws, server.CLOSE_NO_TOKEN)
     assert controller.calls == 0
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", PHONE_ADDRESS])
+@pytest.mark.parametrize("first", [
+    json.dumps(PLAY), '{"type":"auth","token":"wrong"}', '{"type":"auth","token":""}',
+    '{"type":"auth","token":null}', '{"type":"hello"}', "junk", '{"type":"auth","token":"\\ud800"}',
+])
+async def test_wrong_first_message_is_refused(client, controller, pairing, monkeypatch, address, first):
+    monkeypatch.setattr(web.BaseRequest, "remote", address)
+    pair_directly(pairing)
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    await ws.send_str(first)
+    await ws.send_json(PLAY)
+    await assert_closed_silently(ws, server.CLOSE_NOT_PAIRED)
+    assert controller.calls == 0
+
+
+async def test_stored_hash_is_not_a_token(client, controller, pairing):
+    phone, _ = pair_directly(pairing)
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    await ws.send_json({"type": "auth", "token": phone.token_hash})
+    await assert_closed_silently(ws, server.CLOSE_NOT_PAIRED)
+
+
+async def test_pings_do_not_extend_the_time_limit(client):
+    ws = await client.ws_connect("/ws", origin=ORIGIN, autoping=False)
+
+    async def keep_pinging():
+        while not ws.closed:
+            await ws.ping()
+            await asyncio.sleep(0.05)
+
+    pinging = asyncio.create_task(keep_pinging())
+    async with asyncio.timeout(1):
+        while (msg := await ws.receive()).type is WSMsgType.PONG:
+            pass
+    pinging.cancel()
+    assert (msg.type, ws.close_code) == (WSMsgType.CLOSE, server.CLOSE_NO_TOKEN)
+
+
+async def test_public_addresses_are_refused(client, monkeypatch):
+    monkeypatch.setattr(web.BaseRequest, "remote", "8.8.8.8")
+    assert (await client.get("/")).status == 403
+
+
+@pytest.mark.parametrize("origin", [
+    None, "null", "https://evil.example", "http://evil.example:8765",
+    f"https://{HOST}:8765", f"http://{HOST}:9999", f"{ORIGIN}.evil.example",
+])
+async def test_other_websites_cannot_connect_or_pair(client, pairing, origin):
+    code = pairing.new_code()
+    headers = {"Host": "evil.example:8765"} | ({"Origin": origin} if origin else {})
+    with pytest.raises(WSServerHandshakeError) as exc:
+        await client.ws_connect("/ws", headers=headers)
+    assert exc.value.status == 403
+    assert (await client.post("/api/pair", json={"code": code}, headers=headers)).status == 403
+    assert pairing.phones == []
+
+
+# --- pairing codes
+
+async def test_same_code_at_once_pairs_only_one(client, pairing):
+    code = pairing.new_code()
+    responses = await asyncio.gather(*(request_pairing(client, code) for _ in range(5)))
+    assert sorted(r.status for r in responses) == [200, 403, 403, 403, 403]
+    assert len(pairing.phones) == 1
+
+
+async def test_oversized_or_malformed_pairing_request(client, pairing):
+    pairing.new_code()
+    assert (await request_pairing(client, "x" * 5000)).status == 413
+    assert (await request_pairing(client, ["x"])).status == 400
+
+
+# --- removing a phone
+
+async def test_removed_phone_is_cut_off_and_others_stay(client, controller, pairing):
+    phone, token = pair_directly(pairing)
+    _, other_token = pair_directly(pairing)
+    ws, other = await connect(client, token), await connect(client, other_token)
+    assert await remove_phone(client.app, phone.number)
+    await assert_closed_silently(ws, server.CLOSE_NOT_PAIRED)
+
+    again = await client.ws_connect("/ws", origin=ORIGIN)
+    await again.send_json({"type": "auth", "token": token})
+    await assert_closed_silently(again, server.CLOSE_NOT_PAIRED)
+
+    await other.send_json(PLAY)
+    assert await other.receive_json(timeout=2) == ACK
+    assert controller.calls == 1
+
+
+async def test_waiting_commands_from_a_removed_phone_are_ignored(client, controller, pairing):
+    controller.gate = asyncio.Event()
+    phone, token = pair_directly(pairing)
+    ws = await connect(client, token)
+    for _ in range(3):
+        await ws.send_json(PLAY)
+    await asyncio.sleep(0.05)
+    assert controller.calls == 1  # the first is running, two are waiting
+    removal = asyncio.create_task(remove_phone(client.app, phone.number))
+    await asyncio.sleep(0)
+    controller.gate.set()
+    await removal
+    await asyncio.sleep(0.05)
+    assert controller.calls == 1
+
+
+async def test_every_command_rechecks_the_pairing(client, controller, pairing):
+    phone, token = pair_directly(pairing)
+    ws = await connect(client, token)
+    pairing.remove(phone.number)  # only unpaired: nothing has closed the connection
+    await ws.send_json(PLAY)
+    assert (await ws.receive(timeout=2)).type is WSMsgType.CLOSE
+    assert controller.calls == 0
+
+
+# --- damaged devices.json
+
+async def test_damaged_file_refuses_every_phone_but_lets_them_keep_the_token(
+        aiohttp_client, controller, pairing):
+    _, token = pair_directly(pairing)
+    pairing.path.write_text("broken")
+    client = await aiohttp_client(create_app(controller, Pairing(pairing.path), HOST))
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    await ws.send_json({"type": "auth", "token": token})
+    await assert_closed_silently(ws, server.CLOSE_UNAVAILABLE)
+    assert (await request_pairing(client, "x")).status == 403
+    assert controller.calls == 0
+    assert pairing.path.read_text() == "broken"

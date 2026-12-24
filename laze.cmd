@@ -1,13 +1,27 @@
 @echo off
+rem Double-click to start. From Git Bash: ./laze.cmd
 setlocal
+title Laze
 cd /d "%~dp0"
-if not exist .venv\ready (
-  echo First run: installing Python packages...
-  python -m venv .venv && .venv\Scripts\python -m pip install -q --disable-pip-version-check -r requirements.txt && type nul > .venv\ready || exit /b 1
+if not exist .venv\Scripts\python.exe (
+  python -m venv .venv || goto failed
+)
+fc /b requirements.txt .venv\ready >nul 2>&1
+if errorlevel 1 (
+  echo Installing Python packages...
+  .venv\Scripts\python -m pip install -q --disable-pip-version-check -r requirements.txt || goto failed
+  copy /y requirements.txt .venv\ready >nul
 )
 if not exist web\node_modules (
-  echo First run: installing page packages...
-  call npm --prefix web ci || exit /b 1
+  echo Installing page packages...
+  call npm --prefix web ci || goto failed
 )
-call npm --prefix web run build --silent || exit /b 1
-.venv\Scripts\python -m agent.main %*
+call npm --prefix web run build --silent || goto failed
+.venv\Scripts\python -m agent.main %* || goto failed
+exit /b 0
+
+:failed
+echo.
+echo Laze stopped because of the problem above.
+pause
+exit /b 1

@@ -1,19 +1,26 @@
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 8000;
 const OPEN_TIMEOUT_MS = 5000;
+const CLOSE_NOT_PAIRED = 4401;
+const CLOSE_UNAVAILABLE = 4503;
+
+export type Status = "online" | "offline" | "refused" | "unavailable";
 
 export type ServerMessage =
+  | { type: "hello" }
   | { type: "ack"; id: string }
   | { type: "error"; id?: string; code: string; message: string };
 
 export type Connection = { send(msg: object): void; close(): void };
 
-/** Keep a connection to the laptop open, retrying until close() is called. */
+/** Keep a connection to the laptop open, retrying until it says we are not paired. */
 export function connect(
-  onOnline: (online: boolean) => void,
+  token: string,
+  onStatus: (status: Status) => void,
   onMessage: (msg: ServerMessage) => void,
 ): Connection {
   let socket: WebSocket | null = null;
+  let ready = false; // the laptop accepted our token
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -23,22 +30,34 @@ export function connect(
     const s = new WebSocket(`ws://${location.host}/ws`);
     socket = s;
     openTimer = setTimeout(() => lost(s), OPEN_TIMEOUT_MS);
-    s.onopen = () => {
+    s.onopen = () => s.send(JSON.stringify({ type: "auth", token }));
+    s.onmessage = (event) => {
       if (s !== socket) return;
-      clearTimeout(openTimer);
-      failures = 0;
-      onOnline(true);
+      const msg: ServerMessage = JSON.parse(event.data);
+      if (msg.type === "hello") {
+        clearTimeout(openTimer);
+        ready = true;
+        failures = 0;
+        onStatus("online");
+      } else {
+        onMessage(msg);
+      }
     };
-    s.onmessage = (event) => { if (s === socket) onMessage(JSON.parse(event.data)); };
-    s.onclose = () => lost(s);
+    s.onclose = (event) => lost(s, event.code);
   }
 
-  function lost(s: WebSocket) {
+  function lost(s: WebSocket, code?: number) {
     if (s !== socket) return; // an old socket reporting late
+    if (code === CLOSE_NOT_PAIRED) {
+      close();
+      onStatus("refused");
+      return;
+    }
     socket = null;
+    ready = false;
     clearTimeout(openTimer);
     s.close();
-    onOnline(false);
+    onStatus(code === CLOSE_UNAVAILABLE ? "unavailable" : "offline");
     retryTimer = setTimeout(open, Math.min(FIRST_RETRY_MS * 2 ** failures++, MAX_RETRY_MS));
   }
 
@@ -50,6 +69,17 @@ export function connect(
     }
   }
 
+  function close() {
+    document.removeEventListener("visibilitychange", wake);
+    window.removeEventListener("online", wake);
+    clearTimeout(retryTimer);
+    clearTimeout(openTimer);
+    const s = socket;
+    socket = null;
+    ready = false;
+    s?.close();
+  }
+
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", wake);
   open();
@@ -57,16 +87,8 @@ export function connect(
   return {
     // Dropped while offline: a late play/pause would be a surprise.
     send(msg) {
-      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+      if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
     },
-    close() {
-      document.removeEventListener("visibilitychange", wake);
-      window.removeEventListener("online", wake);
-      clearTimeout(retryTimer);
-      clearTimeout(openTimer);
-      const s = socket;
-      socket = null;
-      s?.close();
-    },
+    close,
   };
 }

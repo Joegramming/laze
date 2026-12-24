@@ -7,4 +7,4 @@ button:active { transform: scale(.96); }
 button:disabled { background: #343942; color: #7d8491; }
 button:focus-visible { outline: 4px solid #7ab7ff; outline-offset: 4px; }
 svg { width: 6rem; fill: currentColor; }
-p { margin: 0; min-height: 1.5em; }
+p { margin: 0 1.5rem; min-height: 3em; max-width: 22rem; line-height: 1.5; }
