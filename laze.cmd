@@ -12,9 +12,11 @@ if errorlevel 1 (
   .venv\Scripts\python -m pip install -q --disable-pip-version-check -r requirements.txt || goto failed
   copy /y requirements.txt .venv\ready >nul
 )
-if not exist web\node_modules (
+fc /b web\package-lock.json web\node_modules\ready >nul 2>&1
+if errorlevel 1 (
   echo Installing page packages...
   call npm --prefix web ci || goto failed
+  copy /y web\package-lock.json web\node_modules\ready >nul
 )
 call npm --prefix web run build --silent || goto failed
 .venv\Scripts\python -m agent.start %* || goto failed
