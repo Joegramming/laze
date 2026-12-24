@@ -1,5 +1,10 @@
 # Couch Remote: system design
 
+> **This is the original plan, kept for history.** "Couch Remote" is Laze's old
+> name, and much of this changed while building it, including pairing, tokens
+> and the firewall setup. To use Laze, follow [README.md](README.md). For what
+> changed, see [CLAUDE.md](CLAUDE.md).
+
 Dec 15, 2026
 
 ## Overview
@@ -219,8 +224,8 @@ The threat is anyone else on the same Wi-Fi (housemates, guests, a café network
 
 | Gotcha | What happens | Fix |
 | --- | --- | --- |
-| Windows Firewall | First run shows an "allow access" prompt; if dismissed, the phone can't connect | Allow on *Private* networks |
-| Network marked Public | The firewall blocks inbound connections even after allowing | Set the home Wi-Fi to *Private* in Settings |
+| Windows Firewall | First run shows an "allow access" prompt; if dismissed, the phone can't connect | Add a rule for your phone's address only; see [README.md](README.md) |
+| Network marked Public | The firewall blocks inbound connections even after allowing | Keep it Public and add that same rule |
 | Laptop IP changes (DHCP) | The phone shortcut points at a dead address | Reserve the laptop's IP in the router, or rescan the QR |
 | Laptop sleeps | The connection drops, and the phone can't wake it | Expected; the phone shows "Laptop offline" |
 | Router client isolation | Phone and laptop can't see each other at all | Turn off AP or client isolation (common on guest networks) |
