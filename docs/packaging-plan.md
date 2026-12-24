@@ -17,7 +17,7 @@ new users: the firewall rule still needs admin rights once.
 | Option | Good | Bad |
 |---|---|---|
 | Release zip (1.3.0) | Simple, and people can read what they run | Needs Python and a slow first start |
-| **PyInstaller, one folder** | Prototype works with no change to Laze's code. Starts in about a second | 50 MB on disk, 25 MB zipped |
+| **PyInstaller, one folder** | Prototype works with no change to Laze's code. Starts in 1 to 6 seconds | 50 MB on disk, 25 MB zipped |
 | PyInstaller, one file | A single file to download | Unpacks itself to a temporary folder at every start. Leftovers stay if it crashes |
 | Python's embeddable package | Official Python, and little to build | We would write our own launcher. It has no pip, and Laze's windows need Tk, which would have to be added (not tested) |
 | Nuitka | Real compiled program | Needs a C compiler and long builds, for no gain Laze needs (from general knowledge, not tested) |
@@ -28,7 +28,8 @@ new users: the firewall rule still needs admin rights once.
 `pyinstaller --noconfirm laze.spec` makes `dist/Laze/Laze.exe`. Tested with
 `--local`, a temporary data folder, and Python and Node.js off the PATH:
 
-- The page opened after 1 second.
+- The page opened after 1 second in one build, and after 6 in another. Both were
+  first starts; the cause of the difference isn't known.
 - A paired phone got the live state. An unpaired one was refused.
 - It kept running past its first update check, with a clean log.
 
