@@ -11,7 +11,7 @@ main::after { content: ""; position: absolute; inset: auto 0 0; height: 56px; z-
 .connection { font-size: max(14px, 15 * var(--u)); color: #a17b54; }
 .now { flex: 1; display: flex; flex-direction: column; }
 /* The padding leaves room for letters that hang below the last line; the margin takes it back. */
-h1 { flex-shrink: 0; margin: calc(44 * var(--u) - .12em) 0 -.12em; padding: .12em 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; font-size: calc(42 * var(--u)); line-height: 1.06; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; }
+h1 { flex-shrink: 0; margin: calc(44 * var(--u) - .12em) 0 -.12em; padding: .12em 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; word-break: keep-all; font-size: calc(42 * var(--u)); line-height: 1.06; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; }
 h1.long { font-size: calc(30 * var(--u)); line-height: 1.15; -webkit-line-clamp: 5; }
 h1.quiet, .offline h1 { color: #a17b54; }
 .artist { flex-shrink: 0; margin-top: calc(14 * var(--u)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: max(16px, 18 * var(--u)); color: #a17b54; }
