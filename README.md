@@ -9,9 +9,11 @@ your phone opens a web page that you pair once by scanning a QR code.
 ## What you need
 
 - Windows 11
-- [Python](https://www.python.org/downloads/) 3.11 or newer (tested with 3.14)
+- [Python](https://www.python.org/downloads/) 3.11 or newer (tested with 3.14).
+  If its installer offers to add Python to PATH, say yes.
 - [Node.js](https://nodejs.org/) 22.12 or newer
-- A phone on the same Wi-Fi
+- A phone on the same Wi-Fi (tested on Android only). Guest networks often stop
+  devices from reaching each other.
 
 ## Set up
 
@@ -19,36 +21,67 @@ your phone opens a web page that you pair once by scanning a QR code.
 start. If you cancel Windows' own prompt instead, it can add a block rule that
 overrides this one.
 
-Find your phone's IP address in its Wi-Fi settings. Then find your Python:
+Find your phone's IP address in its Wi-Fi settings. It looks like `10.0.0.7`.
+Then open PowerShell and find your Python:
 
 ```powershell
 python -c "import sys; print(sys._base_executable)"
 ```
 
-Open PowerShell as administrator, and put both into this command:
+Now open PowerShell as administrator (right-click it in the Start menu). Run
+this command with your own values in place of `PHONE_IP` and `PYTHON_PATH`:
 
 ```powershell
 New-NetFirewallRule -DisplayName "Laze (phone only)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -RemoteAddress PHONE_IP -Program "PYTHON_PATH"
 ```
 
-This lets only your phone reach Laze. You don't need to change your Wi-Fi from
-Public to Private. To remove the rule:
+This lets only your phone reach Laze. For more phones, separate their addresses
+with commas. You don't need to change your Wi-Fi from Public to Private. To
+remove the rule:
 
 ```powershell
 Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 ```
 
-**2. Start Laze.** Download this repository and double-click `laze.cmd`. The
-first start takes longer while it installs its packages. Its window then
+**2. Start Laze.** On this page, choose **Code**, then **Download ZIP**. Extract
+it to a folder you'll keep, and double-click `laze.cmd` there. The first start
+needs internet and takes longer while it installs its packages. Its window then
 closes, and a moon icon appears near the clock, or behind the **^** arrow.
 
 **3. Pair your phone.** Scan the QR code that opens. It works once, for 2 minutes.
+When the buttons appear, bookmark the page or add it to your home screen.
+
+## Everyday use
+
+Double-click `laze.cmd` to start Laze, then open your bookmark. You don't need to
+pair again.
 
 Right-click the moon to pair or remove a phone, open the log, or quit.
 
-If the phone or the laptop gets a new IP address, Laze stops working until you
-update the firewall rule or pair again. Reserving both addresses in your router
-prevents that.
+## If it doesn't work
+
+- **The page doesn't open on your phone.** Check that the moon icon is there and
+  both devices are on the same Wi-Fi. Then check for the problems below.
+- **The phone has a new IP address.** Update the rule with every phone's address,
+  in PowerShell as administrator:
+
+  ```powershell
+  Set-NetFirewallRule -DisplayName "Laze (phone only)" -RemoteAddress NEW_PHONE_IP
+  ```
+
+- **Windows is blocking Python.** This lists any block rules for it, in
+  PowerShell as administrator:
+
+  ```powershell
+  Get-NetFirewallApplicationFilter -Program "PYTHON_PATH" | Get-NetFirewallRule | Where-Object Action -eq Block
+  ```
+
+  If it lists any, delete them under Inbound Rules in **Windows Defender Firewall
+  with Advanced Security**.
+- **The laptop has a new IP address.** Quit Laze and start it again. Then choose
+  **Pair a phone** and make a new bookmark.
+
+Reserving both IP addresses in your router stops them from changing.
 
 ## Security
 
@@ -57,6 +90,7 @@ prevents that.
 - Phones can be paired or removed only from the laptop itself.
 - **Traffic is not encrypted.** Someone able to capture traffic on your Wi-Fi
   could see what's playing, copy your phone's key and control your media.
+  Removing the phone from the moon's menu makes its key useless.
 
 ## Known limits
 
@@ -64,7 +98,14 @@ prevents that.
   browser shows to Windows.
 - It doesn't start by itself when you sign in to Windows.
 
+## Uninstall
+
+Quit Laze, remove the firewall rule, then delete the Laze folder and
+`%LOCALAPPDATA%\Laze`, which holds the paired phones and the log.
+
 ## Development
+
+Start Laze once first, so its packages are installed.
 
 ```powershell
 .venv\Scripts\python -m pytest
