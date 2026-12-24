@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laze</title>
+<style>
+  body { font: 1.25rem system-ui; display: grid; place-content: center; gap: 1rem; min-height: 90vh; text-align: center; }
+  button { font: inherit; padding: 1.5rem 2.5rem; }
+</style>
+</head>
+<body>
+<h1>Laze</h1>
+<button id="play" disabled>Play / pause</button>
+<p id="status" role="status">Connecting…</p>
+<script>
+  const button = document.getElementById("play");
+  const status = document.getElementById("status");
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  let count = 0;
+  ws.onopen = () => { button.disabled = false; status.textContent = "Connected"; };
+  ws.onclose = () => { button.disabled = true; status.textContent = "Disconnected. Reload the page to try again."; };
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    status.textContent = msg.type === "ack" ? "Done" : msg.message;
+  };
+  button.onclick = () => ws.send(JSON.stringify({ type: "cmd", id: `c-${++count}`, action: "play_pause" }));
+</script>
+</body>
+</html>
