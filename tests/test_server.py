@@ -339,3 +339,36 @@ async def test_damaged_file_refuses_every_phone_but_lets_them_keep_the_token(
     assert (await request_pairing(client, "x")).status == 403
     assert controller.calls == 0
     assert pairing.path.read_text() == "broken"
+
+
+# --- only the laptop's own tray can pair or remove phones
+
+def test_these_are_all_the_addresses_other_devices_can_open(controller, pairing):
+    app = create_app(controller, pairing, HOST)
+    routes = {(route.method, route.resource.canonical) for route in app.router.routes()}
+    assert routes == {("GET", "/"), ("HEAD", "/"), ("POST", "/api/pair"), ("GET", "/ws"), ("HEAD", "/ws"),
+                      ("GET", "/assets"), ("HEAD", "/assets")}
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "DELETE"])
+@pytest.mark.parametrize("path", [
+    "/pair", "/api/code", "/api/new_code", "/api/qr", "/api/remove", "/api/phones", "/api/phones/1",
+    "/api/reset", "/remove", "/tray", "/logs", "/laze.log", "/devices.json", "/assets/../devices.json",
+])
+async def test_another_device_cannot_open_pairing_or_remove_phones(client, pairing, monkeypatch, method, path):
+    phone, _ = pair_directly(pairing)
+    monkeypatch.setattr(web.BaseRequest, "remote", PHONE_ADDRESS)
+    response = await client.request(method, path, headers={"Origin": ORIGIN})
+    assert response.status in (403, 404, 405)
+    assert pairing._code is None and pairing.phones == [phone]
+
+
+@pytest.mark.parametrize("action", [
+    "pair", "new_code", "remove", "remove_phone", "reset", "set_damaged_file_aside", "quit", "phones"])
+async def test_even_a_paired_phone_cannot_pair_or_remove(client, controller, pairing, action):
+    phone, token = pair_directly(pairing)
+    ws = await connect(client, token)
+    for extra in ({}, {"value": phone.number}):
+        await ws.send_json({"type": "cmd", "id": "c-1", "action": action, "sent": time.time()} | extra)
+        assert (await ws.receive_json(timeout=2))["code"] == "invalid"
+    assert pairing._code is None and pairing.phones == [phone]

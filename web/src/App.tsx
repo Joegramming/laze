@@ -59,12 +59,12 @@ export default function App() {
         await pair(code);
       }
       const token = savedToken();
-      if (!token) throw new Error("If no QR is showing, type n in the Laze window.");
+      if (!token) throw new Error("If no QR is showing, choose Pair a phone from the Laze icon on your laptop.");
       setMessage("");
       connection.current = connect(token, (next) => {
         if (next === "refused") forgetToken();
         setStatus(next);
-        setMessage(next === "refused" ? "This phone is no longer paired. Type n in the Laze window for a new QR." : "");
+        setMessage(next === "refused" ? "This phone is no longer paired. Choose Pair a phone from the Laze icon on your laptop." : "");
       }, (msg) => {
         if (msg.type === "state") setLaptop({ ...msg, receivedAt: Date.now() });
         else if (msg.type === "error") setMessage(msg.message);
@@ -97,7 +97,7 @@ export default function App() {
 
   if (status === "refused") return <Problem title="Scan the QR on your laptop">{message}</Problem>;
   if (status === "unavailable") {
-    return <Problem title="Your laptop can't read its list of paired phones">Check the Laze window.</Problem>;
+    return <Problem title="Your laptop can't read its list of paired phones">Choose Pair a phone from the Laze icon on your laptop to see why.</Problem>;
   }
 
   const volume = laptop?.volume ?? null;

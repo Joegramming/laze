@@ -12,9 +12,9 @@ export async function pair(code: string): Promise<void> {
     throw new Error("Can't reach the laptop. Scan the QR again.");
   }
   if (response.status === 403) {
-    throw new Error("This QR was already used or has expired. Type n on your laptop for a new one.");
+    throw new Error("This QR was already used or has expired. Choose Pair a phone from the Laze icon on your laptop.");
   }
-  if (!response.ok) throw new Error("Pairing didn't work. Type n on your laptop and scan again.");
+  if (!response.ok) throw new Error("Pairing didn't work. Choose Pair a phone from the Laze icon on your laptop.");
   localStorage.setItem(KEY, (await response.json()).token);
 }
 

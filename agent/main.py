@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import errno
 import logging
 import os
@@ -10,10 +11,11 @@ from pathlib import Path
 
 from aiohttp import web
 
-from agent import __version__, terminal
+from agent import __version__
 from agent.controllers.windows import WindowsController
 from agent.pairing import Pairing, copy_old_list
 from agent.server import LOOPBACK, PORT, create_app
+from agent.tray import Tray
 
 
 log = logging.getLogger("agent.main")  # __name__ is "__main__" when started with -m
@@ -26,6 +28,10 @@ def start_log(folder: Path) -> None:
         handlers=[logging.StreamHandler(), RotatingFileHandler(
             folder / "laze.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")])
     logging.getLogger("agent").setLevel(logging.INFO)
+
+
+def show_error(text: str) -> None:
+    ctypes.windll.user32.MessageBoxW(None, text, "Laze", 0x10010)  # error icon, brought to the front
 
 
 def lan_ip() -> str:
@@ -42,7 +48,6 @@ def lan_ip() -> str:
 
 
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")  # the QR's block characters
     parser = argparse.ArgumentParser(prog="laze")
     parser.add_argument("--local", action="store_true", help="only this laptop can connect")
     host = LOOPBACK if parser.parse_args().local else lan_ip()
@@ -57,6 +62,7 @@ def main() -> None:
                  f"Nothing was lost. Start Laze again to retry.\n{exc}")
     pairing = Pairing(devices)
     running: list[web.Application] = []
+    tray: list[Tray] = []
 
     async def app() -> web.Application:
         running.append(create_app(await WindowsController.create(), pairing, host))
@@ -64,12 +70,20 @@ def main() -> None:
 
     try:
         # run_app calls print once it is listening, so a QR never appears too early.
+        # It returns once it has stopped listening and closed every connection.
         web.run_app(app(), port=PORT, host=sorted({LOOPBACK, host}), shutdown_timeout=2,
-                    print=lambda *_: terminal.start(running[0], host))
+                    print=lambda *_: tray.append(Tray(running[0], host, folder / "laze.log")))
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.WSAEADDRINUSE):
             sys.exit(f"Port {PORT} is already in use. Is Laze already running in another window?")
         raise
+    finally:
+        for t in tray:
+            t.close()
+    log.info("Laze stopped")
+    if tray and tray[0].error:
+        show_error(f"Laze had to stop, and your phone can't use it until you start it again.\n\n{tray[0].error}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
