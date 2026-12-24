@@ -45,10 +45,12 @@ remove the rule:
 Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 ```
 
-**2. Start Laze.** On this page, choose **Code**, then **Download ZIP**. Extract
-it to a folder you'll keep, and double-click `laze.cmd` there. The first start
-needs internet and takes longer while it installs its packages. Its window then
-closes, and a moon icon appears near the clock, or behind the **^** arrow.
+**2. Start Laze.** Open the
+[latest release](https://github.com/Joegramming/laze/releases/latest) and download
+**Source code (zip)**. Extract it to a folder you'll keep, and double-click
+`laze.cmd` there. The first start needs internet and takes longer while it
+installs its packages. Its window then closes, and a moon icon appears near the
+clock, or behind the **^** arrow.
 
 **3. Pair your phone.** Scan the QR code that opens. It works once, for 2 minutes.
 When the buttons appear, bookmark the page or add it to your home screen.
@@ -59,6 +61,11 @@ Double-click `laze.cmd` to start Laze, then open your bookmark. You don't need t
 pair again.
 
 Right-click the moon to pair or remove a phone, open the log, or quit.
+
+## Updating
+
+Quit Laze, download the latest release, and copy its files over the old ones.
+Then start `laze.cmd` again. Your phones stay paired.
 
 ## If it doesn't work
 
