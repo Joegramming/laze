@@ -109,8 +109,8 @@ export default function App() {
           {button("volume_up", "Volume up", "+", volume !== null)}
         </div>
         <div className="row">
-          {button("seek_back", "Back 10 seconds", "−10s", laptop?.seek)}
-          {button("seek_forward", "Forward 10 seconds", "+10s", laptop?.seek)}
+          {button("seek_back", "Back 5 seconds", "−5s", laptop?.seek)}
+          {button("seek_forward", "Forward 5 seconds", "+5s", laptop?.seek)}
         </div>
         <div className="row">
           {button("previous", "Previous", <Icon name="previous" />, laptop?.previous)}

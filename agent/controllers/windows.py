@@ -18,7 +18,7 @@ VK_MEDIA_NEXT = 0xB0
 VK_MEDIA_PREVIOUS = 0xB1
 VK_MEDIA_PLAY_PAUSE = 0xB3
 KEYEVENTF_KEYUP = 0x0002
-SEEK_STEP = timedelta(seconds=10)
+SEEK_STEP = timedelta(seconds=5)
 VOLUME_STEP = 5
 CONFIRM_TIMEOUT_S = 3
 MAX_TEXT = 200  # titles come from websites, so they can be any length
@@ -40,6 +40,7 @@ class Player:
     status_changes: int = 0
     title: str = ""
     artist: str = ""
+    seek: tuple[timedelta, float] | None = None  # an unconfirmed skip: target, when sent
     reading: asyncio.Task | None = None  # the newest look-up of the title
 
     def position(self) -> timedelta:
@@ -159,6 +160,7 @@ class WindowsController:
 
     async def _skip(self, name: str, player: Player, request: Callable) -> Confirmation:
         track, position = await player.track(), player.position()
+        player.seek = None  # it belongs to the old video
         self._require(await request())
 
         async def changed() -> bool:
@@ -175,18 +177,41 @@ class WindowsController:
         player = self._choose(None)
         if not player.can_seek():
             raise ActionFailed("Skipping isn't available for this video")
-        timeline = player.session.get_timeline_properties()
-        target = max(timeline.min_seek_time, min(move(player.position()), timeline.max_seek_time))
-        ticks = target // timedelta(microseconds=1) * 10
-        self._require(await player.session.try_change_playback_position_async(ticks))
         sent = self._loop.time()
+        position = player.position()
+        if player.seek and sent - player.seek[1] < CONFIRM_TIMEOUT_S:
+            position = player.seek[0]  # not reported yet, and quick taps must add up
+        before = player.session.get_timeline_properties()
+        target = max(before.min_seek_time, min(move(position), before.max_seek_time))
+        player.seek = seek = target, sent
+        ticks = target // timedelta(microseconds=1) * 10
+        try:
+            self._require(await player.session.try_change_playback_position_async(ticks))
+        except Exception:
+            player.seek = None
+            raise
 
         async def changed() -> bool:
-            # Playback moves on past the target while we wait.
-            slack = timedelta(seconds=2 + self._loop.time() - sent)
-            return abs(player.position() - target) < slack
+            if player.seek is not seek:
+                return True  # a newer skip replaced this one, and has its own check
+            now = player.session.get_timeline_properties()
+            rate = player.session.get_playback_info().playback_rate or 1
+            played = timedelta(seconds=(self._loop.time() - sent) * rate)
+            slack = timedelta(seconds=2)
+            fresh = now.last_updated_time != before.last_updated_time or target == position
+            if not fresh or not target - slack < now.position < target + played + slack:
+                return False
+            player.seek = None
+            return True
 
-        return self._confirm("Skipping", changed)
+        async def confirm() -> None:
+            try:
+                await self._confirm("Skipping", changed)
+            except ActionFailed:
+                player.seek = None
+                raise
+
+        return confirm()
 
     async def _confirm(self, name: str, changed: Callable[[], Awaitable[bool]]) -> None:
         deadline = self._loop.time() + CONFIRM_TIMEOUT_S
