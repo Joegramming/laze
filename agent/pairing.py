@@ -47,6 +47,23 @@ def _load(path: Path) -> list[Phone]:
         raise Damaged(str(exc)) from exc
 
 
+def copy_old_list(old: Path, new: Path) -> None:
+    """Copy the phone list from Laze 1.1's folder, once. Safe to retry if it stops halfway."""
+    # The note sits beside the old list, so deleting the new folder can't bring removed phones back.
+    done = old.with_name("devices.json.copied")
+    if done.exists() or not old.exists():
+        return
+    if not new.exists():
+        new.parent.mkdir(parents=True, exist_ok=True)
+        temp = new.with_suffix(".tmp")
+        with temp.open("wb") as file:
+            file.write(old.read_bytes())  # byte for byte: a damaged list stays damaged
+            file.flush()
+            os.fsync(file.fileno())  # on disk before the note says so
+        os.replace(temp, new)
+    done.write_text(f"Laze copied devices.json to {new} and no longer reads this one.\n", encoding="utf-8")
+
+
 class Pairing:
     def __init__(self, path: Path, clock: Callable[[], float] = time.monotonic) -> None:
         self.path = path

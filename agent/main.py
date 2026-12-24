@@ -5,14 +5,27 @@ import os
 import socket
 import sys
 from ipaddress import ip_address
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
 
-from agent import terminal
+from agent import __version__, terminal
 from agent.controllers.windows import WindowsController
-from agent.pairing import Pairing
+from agent.pairing import Pairing, copy_old_list
 from agent.server import LOOPBACK, PORT, create_app
+
+
+log = logging.getLogger(__name__)
+
+
+def start_log(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[logging.StreamHandler(), RotatingFileHandler(
+            folder / "laze.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")])
+    logging.getLogger("agent").setLevel(logging.INFO)
 
 
 def lan_ip() -> str:
@@ -29,12 +42,20 @@ def lan_ip() -> str:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.WARNING)
     sys.stdout.reconfigure(encoding="utf-8")  # the QR's block characters
     parser = argparse.ArgumentParser(prog="laze")
     parser.add_argument("--local", action="store_true", help="only this laptop can connect")
     host = LOOPBACK if parser.parse_args().local else lan_ip()
-    pairing = Pairing(Path(os.environ["APPDATA"]) / "Laze" / "devices.json")
+    folder = Path(os.environ["LOCALAPPDATA"]) / "Laze"
+    start_log(folder)
+    log.info("Laze %s starting", __version__)
+    devices = folder / "devices.json"
+    try:
+        copy_old_list(Path(os.environ["APPDATA"]) / "Laze" / "devices.json", devices)
+    except OSError as exc:
+        sys.exit(f"Laze couldn't copy your paired phones to {folder}, so it stopped.\n"
+                 f"Nothing was lost. Start Laze again to retry.\n{exc}")
+    pairing = Pairing(devices)
     running: list[web.Application] = []
 
     async def app() -> web.Application:

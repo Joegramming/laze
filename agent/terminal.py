@@ -6,6 +6,7 @@ import threading
 import segno
 from aiohttp import web
 
+from agent import __version__
 from agent.pairing import CODE_LIFETIME_S
 from agent.server import CONNECTED, PAIRING, PORT, remove_phone
 
@@ -77,7 +78,7 @@ def start(app: web.Application, host: str) -> None:
             for line in data.decode(errors="replace").splitlines():
                 asyncio.run_coroutine_threadsafe(run(line), loop)
 
-    print(f"Laze is running at http://{host}:{PORT}", flush=True)
+    print(f"Laze {__version__} is running at http://{host}:{PORT}", flush=True)
     if app[PAIRING].damaged:
         show_damaged(app)
     elif app[PAIRING].phones:

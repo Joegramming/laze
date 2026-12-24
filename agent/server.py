@@ -58,6 +58,7 @@ async def pair(request: web.Request) -> web.Response:
         raise web.HTTPForbidden(text="code not valid")
     phone, token = result
     print(f"Phone {phone.number} is now paired.", flush=True)
+    log.info("phone %d paired", phone.number)
     return web.json_response({"token": token}, headers={"Cache-Control": "no-store"})
 
 
@@ -185,6 +186,7 @@ async def remove_phone(app: web.Application, number: int) -> bool:
     phone = app[PAIRING].remove(number)
     if phone is None:
         return False
+    log.info("phone %d removed", number)
     await asyncio.gather(*(ws.close(code=CLOSE_NOT_PAIRED)
                            for ws, owner in list(app[CONNECTED].items()) if owner == phone))
     return True

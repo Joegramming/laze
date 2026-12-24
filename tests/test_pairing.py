@@ -1,8 +1,9 @@
 import json
+import os
 
 import pytest
 
-from agent.pairing import CODE_LIFETIME_S, Damaged, Pairing
+from agent.pairing import CODE_LIFETIME_S, Damaged, Pairing, copy_old_list
 
 
 @pytest.fixture
@@ -91,3 +92,82 @@ def test_damaged_file_is_kept_when_set_aside(path):
     aside = pairing.set_damaged_file_aside()
     assert aside.read_text() == "broken"
     assert pairing.redeem(pairing.new_code())
+
+
+# --- the list from Laze 1.1
+
+def pair(path):
+    pairing = Pairing(path)
+    return pairing.redeem(pairing.new_code())
+
+
+@pytest.fixture
+def old(tmp_path):
+    path = tmp_path / "Roaming" / "devices.json"
+    path.parent.mkdir()
+    return path
+
+
+def test_old_pairing_still_works_after_the_copy_even_if_the_folder_exists(old, path):
+    _, token = pair(old)
+    before = old.read_bytes()
+    path.parent.mkdir()
+    (path.parent / "laze.log").touch()
+    copy_old_list(old, path)
+    assert Pairing(path).verify(token)
+    assert old.read_bytes() == before
+
+
+@pytest.mark.parametrize("stops_at", ["fsync", "replace", "note"])
+def test_a_copy_that_stops_halfway_is_finished_next_time(old, path, monkeypatch, stops_at):
+    _, token = pair(old)
+
+    def stop(*_, **__):
+        raise OSError("stopped")
+
+    with monkeypatch.context() as m:
+        if stops_at == "note":
+            m.setattr(type(old), "write_text", stop)
+        else:
+            m.setattr(os, stops_at, stop)
+        with pytest.raises(OSError):
+            copy_old_list(old, path)
+    assert not old.with_name("devices.json.copied").exists()
+    copy_old_list(old, path)
+    assert Pairing(path).verify(token)
+    assert old.with_name("devices.json.copied").exists()
+
+
+@pytest.mark.parametrize("then", ["nothing", "list deleted", "folder deleted", "damaged and reset"])
+def test_removed_phones_never_come_back(old, path, then):
+    phone, token = pair(old)
+    copy_old_list(old, path)
+    Pairing(path).remove(phone.number)
+    if then == "damaged and reset":
+        path.write_text("broken")
+        Pairing(path).set_damaged_file_aside()
+    elif then != "nothing":
+        path.unlink()
+        if then == "folder deleted":
+            path.parent.rmdir()
+    copy_old_list(old, path)
+    assert Pairing(path).verify(token) is None
+
+
+def test_a_newer_list_is_not_replaced_by_the_old_one(old, path):
+    _, old_token = pair(old)
+    _, new_token = pair(path)
+    copy_old_list(old, path)
+    assert Pairing(path).verify(new_token) and not Pairing(path).verify(old_token)
+
+
+def test_a_damaged_old_list_is_copied_as_it_is_and_refuses_everyone(old, path):
+    old.write_bytes(b"broken\r\n\xff")
+    copy_old_list(old, path)
+    assert path.read_bytes() == old.read_bytes() == b"broken\r\n\xff"
+    assert Pairing(path).damaged
+
+
+def test_nothing_to_copy(old, path):
+    copy_old_list(old, path)
+    assert not path.exists() and list(old.parent.iterdir()) == []
