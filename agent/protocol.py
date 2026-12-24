@@ -1,10 +1,12 @@
 import json
 
-# Each name is a method of the controller. Only set_volume takes a value.
+# Each name is a method of the controller.
 ACTIONS = frozenset({
-    "play_pause", "next", "previous", "seek_back", "seek_forward",
+    "play_pause", "next", "previous", "seek_back", "seek_forward", "seek_to",
     "set_volume", "volume_up", "volume_down", "mute", "unmute",
 })
+# These take a whole number from 0 up to this. The rest take nothing.
+LARGEST_VALUE = {"set_volume": 100, "seek_to": 24 * 60 * 60}  # percent, seconds
 MAX_ID_LENGTH = 64
 
 
@@ -59,15 +61,15 @@ def parse_command(raw: str) -> tuple[str, str, tuple[int, ...]]:
     action = msg.get("action")
     if not isinstance(action, str) or action not in ACTIONS:
         raise InvalidMessage("unknown action")
-    takes_value = action == "set_volume"
-    _require(msg, "type", "id", "action", *(["value"] if takes_value else []))
+    largest = LARGEST_VALUE.get(action)
+    _require(msg, "type", "id", "action", *(["value"] if largest else []))
     if msg["type"] != "cmd":
         raise InvalidMessage("unknown message type")
     if not isinstance(msg["id"], str) or not 1 <= len(msg["id"]) <= MAX_ID_LENGTH:
         raise InvalidMessage("invalid id")
-    if not takes_value:
+    if largest is None:
         return msg["id"], action, ()
     # type(), not isinstance(): True counts as an int in Python.
-    if type(msg["value"]) is not int or not 0 <= msg["value"] <= 100:
-        raise InvalidMessage("volume must be a whole number from 0 to 100")
+    if type(msg["value"]) is not int or not 0 <= msg["value"] <= largest:
+        raise InvalidMessage(f"value must be a whole number from 0 to {largest}")
     return msg["id"], action, (msg["value"],)

@@ -10,6 +10,11 @@ export type Status = "online" | "offline" | "refused" | "unavailable";
 /** What the laptop says is true now, never what we guess after a tap. */
 export type LaptopState = {
   type: "state";
+  title: string | null; // null: no player
+  artist: string | null;
+  position: number | null; // seconds, when this was sent
+  length: number | null; // seconds; null: a live stream, or not known
+  rate: number | null; // playback speed
   playing: boolean;
   next: boolean;
   previous: boolean;

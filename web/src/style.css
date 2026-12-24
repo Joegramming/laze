@@ -1,17 +1,23 @@
 :root { color-scheme: dark; font: 1.125rem system-ui, sans-serif; background: #000; color: #b8b2a7; overscroll-behavior: none; }
 body { margin: 0; }
 /* The bottom space keeps play/pause clear of the phone's swipe-up-to-go-home area. */
-main { box-sizing: border-box; min-height: 100dvh; max-width: 28rem; margin: 0 auto; padding: 1.25rem 1.25rem 3.5rem; display: flex; flex-direction: column; gap: 1rem; user-select: none; -webkit-user-select: none; }
-p { margin: 0; min-height: 3em; line-height: 1.5; text-align: center; }
+main { box-sizing: border-box; min-height: 100dvh; max-width: 28rem; margin: 0 auto; padding: 1.25rem 1.25rem 3.5rem; display: flex; flex-direction: column; gap: .75rem; user-select: none; -webkit-user-select: none; }
+p { margin: 0; text-align: center; }
+[role="status"] { min-height: 2.8em; font-size: .9rem; line-height: 1.4; }
+.now { min-height: 7rem; }
+.title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .9rem; color: #8a8478; }
+.time { min-width: 2.75rem; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.now .slider { height: 2.75rem; }
 .controls { margin-top: auto; display: grid; gap: .75rem; }
 .row { display: flex; align-items: center; gap: .75rem; }
-button { flex: 1; min-width: 0; height: 4.25rem; padding: 0; border: 0; border-radius: 1.25rem; background: #1a1917; color: inherit; font: inherit; font-size: 1.25rem; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button { flex: 1; min-width: 0; height: clamp(3rem, 8dvh, 4.25rem); padding: 0; border: 0; border-radius: 1.25rem; background: #1a1917; color: inherit; font: inherit; font-size: 1.25rem; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:active { background: #2b2925; }
 button:disabled, button[aria-disabled="true"] { background: #0d0d0c; color: #6b675f; }
 button:focus-visible, .slider:focus-visible { outline: 3px solid #7a9cc4; outline-offset: 2px; }
 .mute, .unmute, .volume_down, .volume_up { flex: 0 0 3rem; height: 3.5rem; }
 .volume_down, .volume_up { font-size: 1.75rem; }
-.play_pause { height: 7.5rem; border-radius: 2rem; background: #2b2925; }
+.play_pause { height: clamp(5rem, 16dvh, 7.5rem); border-radius: 2rem; background: #2b2925; }
 .play_pause:active { background: #3a3731; }
 svg { display: block; margin: auto; width: 1.9rem; fill: currentColor; }
 .play_pause svg { width: 3.5rem; }
@@ -21,3 +27,5 @@ svg { display: block; margin: auto; width: 1.9rem; fill: currentColor; }
 .fill { height: 100%; background: #8a8478; }
 .thumb { position: absolute; top: 50%; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #b8b2a7; transform: translate(-50%, -50%); }
 .slider[aria-disabled="true"] :is(.fill, .thumb) { background: #3a3731; }
+/* Short screens: shrink everything a little instead of scrolling. */
+@media (max-height: 680px) { :root { font-size: 1rem; } }

@@ -21,6 +21,7 @@ KEYEVENTF_KEYUP = 0x0002
 SEEK_STEP = timedelta(seconds=10)
 VOLUME_STEP = 5
 CONFIRM_TIMEOUT_S = 3
+MAX_TEXT = 200  # titles come from websites, so they can be any length
 
 # Waits until an accepted request has visibly worked, or raises ActionFailed.
 Confirmation = Awaitable[None]
@@ -37,6 +38,9 @@ class Player:
     app: str
     status: Status
     status_changes: int = 0
+    title: str = ""
+    artist: str = ""
+    reading: asyncio.Task | None = None  # the newest look-up of the title
 
     def position(self) -> timedelta:
         """Where playback is now. Windows only reports where it was at the last change."""
@@ -46,6 +50,9 @@ class Player:
         if info.playback_status == Status.PLAYING:
             position += (datetime.now(UTC) - timeline.last_updated_time) * (info.playback_rate or 1)
         return max(timeline.min_seek_time, min(position, timeline.max_seek_time))
+
+    def length(self) -> int | None:
+        return round(self.session.get_timeline_properties().end_time.total_seconds()) or None
 
     def can_seek(self) -> bool:
         timeline = self.session.get_timeline_properties()
@@ -86,7 +93,14 @@ class WindowsController:
         player = self._pick()
         controls = player and player.session.get_playback_info().controls
         volume, muted = self._volume.state()
+        length = player and player.length()
         return {
+            "title": player and player.title,  # None: no player
+            "artist": player and player.artist,
+            # The phone counts on from here, so no clock is needed on the wire.
+            "position": round(player.position().total_seconds(), 1) if length else None,
+            "length": length,  # None: a live stream, or not known
+            "rate": player and (player.session.get_playback_info().playback_rate or 1),
             "playing": player is not None and player.status == Status.PLAYING,
             # With no player, these two press the media key instead.
             "next": player is None or controls.is_next_enabled,
@@ -120,10 +134,13 @@ class WindowsController:
         return await self._skip("Previous", player, player.session.try_skip_previous_async)
 
     async def seek_back(self) -> Confirmation:
-        return await self._seek(-SEEK_STEP)
+        return await self._seek(lambda position: position - SEEK_STEP)
 
     async def seek_forward(self) -> Confirmation:
-        return await self._seek(SEEK_STEP)
+        return await self._seek(lambda position: position + SEEK_STEP)
+
+    async def seek_to(self, seconds: int) -> Confirmation:
+        return await self._seek(lambda _: timedelta(seconds=seconds))
 
     async def set_volume(self, level: int) -> None:
         self._volume.set_level(level)
@@ -154,12 +171,12 @@ class WindowsController:
 
         return self._confirm(name, changed)
 
-    async def _seek(self, step: timedelta) -> Confirmation:
+    async def _seek(self, move: Callable[[timedelta], timedelta]) -> Confirmation:
         player = self._choose(None)
         if not player.can_seek():
-            raise ActionFailed("Skipping 10 seconds isn't available for this video")
+            raise ActionFailed("Skipping isn't available for this video")
         timeline = player.session.get_timeline_properties()
-        target = max(timeline.min_seek_time, min(player.position() + step, timeline.max_seek_time))
+        target = max(timeline.min_seek_time, min(move(player.position()), timeline.max_seek_time))
         ticks = target // timedelta(microseconds=1) * 10
         self._require(await player.session.try_change_playback_position_async(ticks))
         sent = self._loop.time()
@@ -235,7 +252,23 @@ class WindowsController:
         player.session.add_playback_info_changed(changed)
         player.session.add_timeline_properties_changed(
             lambda *_: self._from_windows(lambda: None))
+        player.session.add_media_properties_changed(
+            lambda *_: self._from_windows(self._read_title, player))
+        self._read_title(player)
         self._update(player, player.session.get_playback_info().playback_status)
+
+    def _read_title(self, player: Player) -> None:
+        async def read() -> None:
+            try:
+                media = await player.session.try_get_media_properties_async()
+                title, artist = media.title, media.artist
+            except OSError:  # between tracks: Windows announces the next one
+                title = artist = ""
+            if player.reading is asyncio.current_task():  # else a newer look-up has started
+                player.title, player.artist = title[:MAX_TEXT], artist[:MAX_TEXT]
+                self.on_change()
+
+        player.reading = self._loop.create_task(read())
 
     def _update(self, player: Player, status: Status) -> None:
         if status == Status.CHANGING:  # between tracks, not a new start

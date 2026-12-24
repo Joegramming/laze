@@ -6,7 +6,7 @@ let values, move;
 
 beforeEach(() => {
   values = [];
-  move = startDrag(100, 200, 30, (value) => values.push(value));
+  move = startDrag(100, 200, 30, 100, (value) => values.push(value));
 });
 
 test("touching without dragging changes nothing", () => {

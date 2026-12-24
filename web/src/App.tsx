@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { forgetToken, pair, savedToken, takeCode } from "./lib/pairing.ts";
 import { connect, type Command, type Connection, type LaptopState, type Status } from "./lib/socket.ts";
-import VolumeSlider from "./VolumeSlider.tsx";
+import NowPlaying from "./NowPlaying.tsx";
+import Slider from "./Slider.tsx";
 
 const UNPAIRED = "Scan the QR on your laptop";
 const STATUS_TEXT: Record<Status, string> = {
@@ -31,7 +32,7 @@ export default function App() {
   const nextId = useRef(1);
   const [status, setStatus] = useState<Status>("offline");
   const [message, setMessage] = useState("");
-  const [laptop, setLaptop] = useState<LaptopState | null>(null);
+  const [laptop, setLaptop] = useState<(LaptopState & { receivedAt: number }) | null>(null);
   const online = status === "online" && laptop !== null;
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export default function App() {
         setStatus(next);
         setMessage("");
       }, (msg) => {
-        if (msg.type === "state") setLaptop(msg);
+        if (msg.type === "state") setLaptop({ ...msg, receivedAt: Date.now() });
         else if (msg.type === "error") setMessage(msg.message);
       });
     }
@@ -73,7 +74,7 @@ export default function App() {
     return { type: "cmd", id: `c-${nextId.current++}`, action, value };
   }
 
-  const run = (action: string) => connection.current?.send(command(action));
+  const run = (action: string, value?: number) => connection.current?.send(command(action, value));
 
   /** A dimmed button still sends its tap: the laptop answers with the reason. */
   function button(action: string, label: string, content: ReactNode, available = true) {
@@ -90,6 +91,9 @@ export default function App() {
   return (
     <main>
       <p role="status">{message || STATUS_TEXT[status]}</p>
+      {laptop && <NowPlaying key={laptop.title} laptop={laptop} disabled={!online || !laptop.seek}
+        onSeek={(seconds) => run("seek_to", seconds)}
+        onStep={(up) => run(up ? "seek_forward" : "seek_back")} />}
       <div className="controls">
         <div className="row">
           {button(muted ? "unmute" : "mute", muted ? "Unmute" : "Mute",
@@ -98,8 +102,10 @@ export default function App() {
         </div>
         <div className="row">
           {button("volume_down", "Volume down", "−", volume !== null)}
-          <VolumeSlider value={volume ?? 0} muted={muted} disabled={!online || volume === null}
-            onSet={(value) => connection.current?.sendNewest(command("set_volume", value))} onStep={run} />
+          <Slider label="Volume" value={volume ?? 0} max={100} disabled={!online || volume === null}
+            text={(value) => `${value}%${muted ? ", muted" : ""}`}
+            onDrag={(value) => value !== null && connection.current?.sendNewest(command("set_volume", value))}
+            onStep={(up) => run(up ? "volume_up" : "volume_down")} />
           {button("volume_up", "Volume up", "+", volume !== null)}
         </div>
         <div className="row">

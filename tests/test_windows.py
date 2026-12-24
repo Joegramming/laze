@@ -51,6 +51,9 @@ class FakeSession:
     def add_timeline_properties_changed(self, handler):
         pass
 
+    def add_media_properties_changed(self, handler):
+        self.title_handler = handler
+
     def add_playback_info_changed(self, handler):
         self.handlers.append(handler)
 
@@ -263,4 +266,54 @@ async def test_a_change_on_the_laptop_is_announced():
     seen = []
     laze.on_change = lambda: seen.append(laze.state()["playing"])
     await youtube.set(Status.PAUSED)
-    assert seen == [False]
+    assert seen[-1] is False
+
+
+async def test_now_playing():
+    youtube = FakeSession("Brave", Status.PAUSED)
+    laze = control(FakeManager(youtube))
+    await asyncio.sleep(0)
+    state = laze.state()
+    assert (state["title"], state["artist"]) == ("one", "someone")
+    assert (state["position"], state["length"], state["rate"]) == (60, 200, 1)
+    youtube.title = "x" * 5000
+    youtube.title_handler()
+    await asyncio.sleep(0.01)
+    assert laze.state()["title"] == "x" * windows.MAX_TEXT
+
+
+async def test_now_playing_without_a_player_or_a_length():
+    assert control(FakeManager()).state()["title"] is None
+    live = FakeSession("Brave")
+    live.get_timeline_properties = lambda: SimpleNamespace(
+        position=timedelta(0), last_updated_time=live.updated, end_time=timedelta(0),
+        min_seek_time=timedelta(0), max_seek_time=timedelta(0))
+    state = control(FakeManager(live)).state()
+    assert (state["position"], state["length"], state["seek"]) == (None, None, False)
+
+
+async def test_a_slow_old_title_does_not_replace_the_new_one():
+    youtube = FakeSession("Brave")
+    laze = control(FakeManager(youtube))
+    await asyncio.sleep(0)  # the first look-up
+    answers = [asyncio.Future(), asyncio.Future()]
+    waiting = iter(answers)
+    youtube.try_get_media_properties_async = lambda: next(waiting)
+    youtube.title_handler()
+    await asyncio.sleep(0.01)
+    youtube.title_handler()
+    await asyncio.sleep(0.01)
+    answers[1].set_result(SimpleNamespace(title="new", artist=""))
+    await asyncio.sleep(0)
+    answers[0].set_result(SimpleNamespace(title="old", artist=""))
+    await asyncio.sleep(0.01)
+    assert laze.state()["title"] == "new"
+
+
+async def test_seek_to():
+    youtube = FakeSession("Brave")
+    laze = control(FakeManager(youtube))
+    await (await laze.seek_to(150))
+    assert youtube.position == timedelta(seconds=150)
+    await (await laze.seek_to(9999))
+    assert youtube.position == timedelta(seconds=200)
