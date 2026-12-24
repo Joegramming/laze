@@ -16,7 +16,7 @@ from agent.pairing import Pairing, copy_old_list
 from agent.server import LOOPBACK, PORT, create_app
 
 
-log = logging.getLogger(__name__)
+log = logging.getLogger("agent.main")  # __name__ is "__main__" when started with -m
 
 
 def start_log(folder: Path) -> None:
