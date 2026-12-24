@@ -1,7 +1,9 @@
 import asyncio
 import ctypes
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSession as Session,
@@ -9,8 +11,18 @@ from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 )
 
+from agent.controllers import ActionFailed
+from agent.controllers.volume import Volume
+
+VK_MEDIA_NEXT = 0xB0
+VK_MEDIA_PREVIOUS = 0xB1
 VK_MEDIA_PLAY_PAUSE = 0xB3
 KEYEVENTF_KEYUP = 0x0002
+SEEK_STEP = timedelta(seconds=10)
+CONFIRM_TIMEOUT_S = 3
+
+# Waits until an accepted request has visibly worked, or raises ActionFailed.
+Confirmation = Awaitable[None]
 
 
 def press_key(vk: int) -> None:
@@ -23,34 +35,166 @@ class Player:
     session: Session
     app: str
     status: Status
+    status_changes: int = 0
+
+    def position(self) -> timedelta:
+        """Where playback is now. Windows only reports where it was at the last change."""
+        timeline = self.session.get_timeline_properties()
+        position = timeline.position
+        info = self.session.get_playback_info()
+        if info.playback_status == Status.PLAYING:
+            position += (datetime.now(UTC) - timeline.last_updated_time) * (info.playback_rate or 1)
+        return max(timeline.min_seek_time, min(position, timeline.max_seek_time))
+
+    def can_seek(self) -> bool:
+        timeline = self.session.get_timeline_properties()
+        return (self.session.get_playback_info().controls.is_playback_position_enabled
+                and timeline.max_seek_time > timeline.min_seek_time)
+
+    async def track(self) -> tuple | None:
+        try:
+            media = await self.session.try_get_media_properties_async()
+        except OSError:  # between tracks
+            return None
+        return media.title, media.artist, self.session.get_timeline_properties().end_time
 
 
 class WindowsController:
     """Create inside the running event loop; all state changes happen on it."""
 
-    def __init__(self, manager: SessionManager) -> None:
+    def __init__(self, manager: SessionManager, volume: Volume) -> None:
+        self.on_change: Callable[[], None] = lambda: None
+        self._volume = volume
+        volume.on_change = lambda: self.on_change()
         self._loop = asyncio.get_running_loop()
         self._manager = manager
         self._players: list[Player] = []
         self._last: Player | None = None  # the player Laze last controlled
         self._started: Player | None = None  # another that started since then
-        manager.add_sessions_changed(
-            lambda *_: self._loop.call_soon_threadsafe(self._refresh))
+        manager.add_sessions_changed(lambda *_: self._from_windows(self._refresh))
+        manager.add_current_session_changed(lambda *_: self._from_windows(self._refresh))
         self._refresh()
         self._started = None  # already playing before Laze ran
 
     @classmethod
     async def create(cls) -> "WindowsController":
-        return cls(await SessionManager.request_async())
+        return cls(await SessionManager.request_async(), Volume())
 
-    async def play_pause(self) -> None:
+    def state(self) -> dict:
+        """What the phone's buttons need to know."""
+        player = self._pick()
+        controls = player and player.session.get_playback_info().controls
+        volume, muted = self._volume.state()
+        return {
+            "playing": player is not None and player.status == Status.PLAYING,
+            # With no player, these two press the media key instead.
+            "next": player is None or controls.is_next_enabled,
+            "previous": player is None or controls.is_previous_enabled,
+            "seek": player is not None and player.can_seek(),
+            "volume": volume,
+            "muted": muted,
+        }
+
+    async def play_pause(self) -> Confirmation:
+        player = self._choose(VK_MEDIA_PLAY_PAUSE)
+        before = player.status_changes
+        self._require(await player.session.try_toggle_play_pause_async())
+
+        async def changed() -> bool:
+            self._update(player, player.session.get_playback_info().playback_status)
+            return player.status_changes != before
+
+        return self._confirm("Play/pause", changed)
+
+    async def next(self) -> Confirmation:
+        player = self._choose(VK_MEDIA_NEXT)
+        if not player.session.get_playback_info().controls.is_next_enabled:
+            raise ActionFailed("Next isn't available for this video")
+        return await self._skip("Next", player, player.session.try_skip_next_async)
+
+    async def previous(self) -> Confirmation:
+        player = self._choose(VK_MEDIA_PREVIOUS)
+        if not player.session.get_playback_info().controls.is_previous_enabled:
+            raise ActionFailed("Previous isn't available for this video")
+        return await self._skip("Previous", player, player.session.try_skip_previous_async)
+
+    async def seek_back(self) -> Confirmation:
+        return await self._seek(-SEEK_STEP)
+
+    async def seek_forward(self) -> Confirmation:
+        return await self._seek(SEEK_STEP)
+
+    async def set_volume(self, level: int) -> None:
+        self._volume.set_level(level)
+
+    async def volume_up(self) -> None:
+        self._volume.up()
+
+    async def volume_down(self) -> None:
+        self._volume.down()
+
+    async def mute(self) -> None:
+        self._volume.mute()
+
+    async def unmute(self) -> None:
+        self._volume.unmute()
+
+    def phone_left(self) -> None:
+        self._volume.stop_rise()
+
+    async def _skip(self, name: str, player: Player, request: Callable) -> Confirmation:
+        track, position = await player.track(), player.position()
+        self._require(await request())
+
+        async def changed() -> bool:
+            if player.session.get_playback_info().playback_status == Status.CLOSED:
+                return True
+            now = await player.track()
+            # Previous often restarts the same video instead.
+            return (now is not None and now != track
+                    or player.position() < position - timedelta(seconds=1))
+
+        return self._confirm(name, changed)
+
+    async def _seek(self, step: timedelta) -> Confirmation:
+        player = self._choose(None)
+        if not player.can_seek():
+            raise ActionFailed("Skipping 10 seconds isn't available for this video")
+        timeline = player.session.get_timeline_properties()
+        target = max(timeline.min_seek_time, min(player.position() + step, timeline.max_seek_time))
+        ticks = target // timedelta(microseconds=1) * 10
+        self._require(await player.session.try_change_playback_position_async(ticks))
+        sent = self._loop.time()
+
+        async def changed() -> bool:
+            # Playback moves on past the target while we wait.
+            slack = timedelta(seconds=2 + self._loop.time() - sent)
+            return abs(player.position() - target) < slack
+
+        return self._confirm("Skipping", changed)
+
+    async def _confirm(self, name: str, changed: Callable[[], Awaitable[bool]]) -> None:
+        deadline = self._loop.time() + CONFIRM_TIMEOUT_S
+        while not await changed():
+            if self._loop.time() > deadline:
+                raise ActionFailed(f"{name} was sent, but nothing changed")
+            await asyncio.sleep(0.1)
+
+    @staticmethod
+    def _require(accepted: bool) -> None:
+        if not accepted:
+            raise ActionFailed("Windows could not do that")
+
+    def _choose(self, media_key: int | None) -> Player:
+        """Pick the player to control and remember it."""
         player = self._pick()
         if player is None:
-            press_key(VK_MEDIA_PLAY_PAUSE)
-            return
+            if media_key is None:
+                raise ActionFailed("Nothing is playing, so there's nothing to skip")
+            press_key(media_key)
+            raise ActionFailed("No player found, so Laze pressed the media key")
         self._last, self._started = player, None
-        if not await player.session.try_toggle_play_pause_async():
-            raise RuntimeError(f"{player.app} refused play/pause")
+        return player
 
     def _pick(self) -> Player | None:
         self._refresh()
@@ -62,6 +206,13 @@ class WindowsController:
         # Windows' current session never equals its entry in the list, so match by app.
         return max(self._players, default=None,
                    key=lambda p: (p.app == app, p.status == Status.PLAYING))
+
+    def _from_windows(self, handle: Callable, *args) -> None:
+        """Windows calls on its own threads, so move to the event loop."""
+        def run() -> None:
+            handle(*args)
+            self.on_change()
+        self._loop.call_soon_threadsafe(run)
 
     def _refresh(self) -> None:
         for player in self._players:
@@ -80,10 +231,12 @@ class WindowsController:
     def _watch(self, player: Player) -> None:
         def changed(*_) -> None:  # runs on a Windows thread
             status = player.session.get_playback_info().playback_status
-            self._loop.call_soon_threadsafe(self._update, player, status)
+            self._from_windows(self._update, player, status)
 
         self._players.append(player)
         player.session.add_playback_info_changed(changed)
+        player.session.add_timeline_properties_changed(
+            lambda *_: self._from_windows(lambda: None))
         self._update(player, player.session.get_playback_info().playback_status)
 
     def _update(self, player: Player, status: Status) -> None:
@@ -92,4 +245,5 @@ class WindowsController:
         if (status == Status.PLAYING and player.status != Status.PLAYING
                 and player is not self._last):
             self._started = player
+        player.status_changes += status != player.status
         player.status = status

@@ -5,6 +5,7 @@ import pytest
 from aiohttp import WSMsgType, WSServerHandshakeError, web
 
 from agent import server
+from agent.controllers import ActionFailed
 from agent.pairing import Pairing
 from agent.server import PAIRING, create_app, remove_phone
 
@@ -20,6 +21,22 @@ class FakeController:
         self.calls = 0
         self.error = None
         self.gate = None
+        self.confirmation = None
+        self.volume = 30
+        self.left = 0
+
+    def state(self):
+        return {"volume": self.volume}
+
+    def set(self, volume):
+        self.volume = volume
+        self.on_change()
+
+    async def set_volume(self, value):
+        self.set(value)
+
+    def phone_left(self):
+        self.left += 1
 
     async def play_pause(self):
         self.calls += 1
@@ -27,6 +44,7 @@ class FakeController:
             await self.gate.wait()
         if self.error:
             raise self.error
+        return self.confirmation
 
 
 @pytest.fixture(autouse=True)
@@ -60,6 +78,7 @@ async def connect(client, token):
     ws = await client.ws_connect("/ws", origin=ORIGIN)
     await ws.send_json({"type": "auth", "token": token})
     assert await ws.receive_json(timeout=2) == {"type": "hello"}
+    assert (await ws.receive_json(timeout=2))["type"] == "state"
     return ws
 
 
@@ -106,6 +125,50 @@ async def test_controller_failure_is_reported(client, controller, pairing):
     reply = await ws.receive_json(timeout=2)
     assert reply["code"] == "failed"
     assert "private detail" not in str(reply)
+
+
+async def test_action_message_reaches_the_phone(client, controller, pairing):
+    controller.error = ActionFailed("No player found")
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json(PLAY)
+    assert (await ws.receive_json(timeout=2))["message"] == "No player found"
+
+
+async def test_changes_reach_every_phone_and_repeats_are_not_sent(client, controller, pairing):
+    phones = [await connect(client, pair_directly(pairing)[1]) for _ in range(2)]
+    await phones[0].send_json(PLAY | {"action": "set_volume", "value": 20})
+    replies = [await phones[0].receive_json(timeout=2) for _ in range(2)]
+    assert ACK in replies and {"type": "state", "volume": 20} in replies
+    assert await phones[1].receive_json(timeout=2) == {"type": "state", "volume": 20}
+    controller.set(20)
+    await asyncio.sleep(0.05)
+    controller.set(10)
+    assert await phones[1].receive_json(timeout=2) == {"type": "state", "volume": 10}
+
+
+async def test_late_failure_is_reported_and_does_not_block_other_commands(client, controller, pairing):
+    gate = asyncio.Event()
+
+    async def nothing_changed():
+        await gate.wait()
+        raise ActionFailed("nothing changed")
+
+    controller.confirmation = nothing_changed()
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.send_json(PLAY)
+    assert await ws.receive_json(timeout=2) == ACK
+    await ws.send_json(PLAY | {"id": "c-2", "action": "set_volume", "value": 30})
+    assert await ws.receive_json(timeout=2) in (ACK | {"id": "c-2"}, {"type": "state", "volume": 30})
+    gate.set()
+    reply = await ws.receive_json(timeout=2)
+    assert (reply["id"], reply["message"]) == ("c-1", "nothing changed")
+
+
+async def test_controller_is_told_when_a_phone_leaves(client, controller, pairing):
+    ws = await connect(client, pair_directly(pairing)[1])
+    await ws.close()
+    await asyncio.sleep(0.05)
+    assert controller.left == 1
 
 
 # --- unpaired devices
@@ -155,6 +218,12 @@ async def test_pings_do_not_extend_the_time_limit(client):
             pass
     pinging.cancel()
     assert (msg.type, ws.close_code) == (WSMsgType.CLOSE, server.CLOSE_NO_TOKEN)
+
+
+async def test_changes_are_not_sent_to_an_unpaired_device(client, controller):
+    ws = await client.ws_connect("/ws", origin=ORIGIN)
+    controller.set(77)
+    await assert_closed_silently(ws, server.CLOSE_NO_TOKEN)
 
 
 async def test_public_addresses_are_refused(client, monkeypatch):

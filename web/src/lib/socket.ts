@@ -1,17 +1,31 @@
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 8000;
 const OPEN_TIMEOUT_MS = 5000;
+const REPLY_TIMEOUT_MS = 4000;
 const CLOSE_NOT_PAIRED = 4401;
 const CLOSE_UNAVAILABLE = 4503;
 
 export type Status = "online" | "offline" | "refused" | "unavailable";
 
+/** What the laptop says is true now, never what we guess after a tap. */
+export type LaptopState = {
+  type: "state";
+  playing: boolean;
+  next: boolean;
+  previous: boolean;
+  seek: boolean;
+  volume: number | null; // null: no speakers
+  muted: boolean;
+};
+
 export type ServerMessage =
   | { type: "hello" }
+  | LaptopState
   | { type: "ack"; id: string }
   | { type: "error"; id?: string; code: string; message: string };
 
-export type Connection = { send(msg: object): void; close(): void };
+export type Command = { type: "cmd"; id: string; action: string; value?: number };
+export type Connection = { send(msg: Command): void; close(): void };
 
 /** Keep a connection to the laptop open, retrying until it says we are not paired. */
 export function connect(
@@ -24,6 +38,7 @@ export function connect(
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let openTimer: ReturnType<typeof setTimeout> | undefined;
+  const unanswered = new Map<string, ReturnType<typeof setTimeout>>(); // by command id
 
   function open() {
     clearTimeout(retryTimer);
@@ -40,10 +55,16 @@ export function connect(
         failures = 0;
         onStatus("online");
       } else {
+        if (msg.type !== "state" && msg.id) answered(msg.id);
         onMessage(msg);
       }
     };
     s.onclose = (event) => lost(s, event.code);
+  }
+
+  function answered(id: string) {
+    clearTimeout(unanswered.get(id));
+    unanswered.delete(id);
   }
 
   function lost(s: WebSocket, code?: number) {
@@ -58,6 +79,10 @@ export function connect(
     clearTimeout(openTimer);
     s.close();
     onStatus(code === CLOSE_UNAVAILABLE ? "unavailable" : "offline");
+    if (unanswered.size) {
+      [...unanswered.keys()].forEach(answered);
+      onMessage({ type: "error", code: "lost", message: "No answer from your laptop. Reconnecting…" });
+    }
     retryTimer = setTimeout(open, Math.min(FIRST_RETRY_MS * 2 ** failures++, MAX_RETRY_MS));
   }
 
@@ -77,6 +102,7 @@ export function connect(
     const s = socket;
     socket = null;
     ready = false;
+    [...unanswered.keys()].forEach(answered);
     s?.close();
   }
 
@@ -87,7 +113,10 @@ export function connect(
   return {
     // Dropped while offline: a late play/pause would be a surprise.
     send(msg) {
-      if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+      const s = socket;
+      if (!ready || s?.readyState !== WebSocket.OPEN) return;
+      s.send(JSON.stringify(msg));
+      unanswered.set(msg.id, setTimeout(() => lost(s), REPLY_TIMEOUT_MS));
     },
     close,
   };

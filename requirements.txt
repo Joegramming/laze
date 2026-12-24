@@ -1,4 +1,6 @@
 aiohttp==3.14.5
+comtypes==1.5.1
+pycaw==20260927
 segno==1.6.6
 winrt-runtime==4.2.1
 winrt-Windows.Foundation==4!10.0.28000.3231

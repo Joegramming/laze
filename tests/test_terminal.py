@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from agent import server, terminal
@@ -12,7 +14,7 @@ def make_app(tmp_path, monkeypatch):
     (tmp_path / "assets").mkdir()
     monkeypatch.setattr(server, "DIST", tmp_path)
     monkeypatch.setattr(terminal.os, "read", lambda *_: b"")
-    return lambda: create_app(None, Pairing(tmp_path / "devices.json"), HOST)
+    return lambda: create_app(SimpleNamespace(), Pairing(tmp_path / "devices.json"), HOST)
 
 
 async def test_qr_at_startup_only_when_nothing_is_paired(make_app, capsys):

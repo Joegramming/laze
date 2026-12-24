@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { forgetToken, pair, savedToken, takeCode } from "./lib/pairing.ts";
-import { connect, type Connection, type Status } from "./lib/socket.ts";
+import { connect, type Connection, type LaptopState, type Status } from "./lib/socket.ts";
+import VolumeSlider from "./VolumeSlider.tsx";
 
 const UNPAIRED = "Scan the QR on your laptop";
 const STATUS_TEXT: Record<Status, string> = {
@@ -10,11 +11,28 @@ const STATUS_TEXT: Record<Status, string> = {
   unavailable: "Your laptop can't read its list of paired phones. Check the Laze window.",
 };
 
+const MESSAGE_MS = 5000;
+
+const ICONS = {
+  play: "M7 4v16l13-8z",
+  pause: "M6 4h4v16H6zM14 4h4v16h-4z",
+  next: "M5 5v14l10-7zM16 5h3v14h-3z",
+  previous: "M19 5v14L9 12zM5 5h3v14H5z",
+  volume: "M4 9v6h4l5 4V5L8 9zM15.5 8.5v7a4 4 0 0 0 0-7z",
+  muted: "M4 9v6h4l5 4V5L8 9zM15 9l1.2-1.2 2.3 2.3 2.3-2.3L22 9l-2.3 2.3L22 13.6l-1.2 1.2-2.3-2.3-2.3 2.3-1.2-1.2 2.3-2.3z",
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
+}
+
 export default function App() {
   const connection = useRef<Connection>(null);
   const nextId = useRef(1);
   const [status, setStatus] = useState<Status>("offline");
   const [message, setMessage] = useState("");
+  const [laptop, setLaptop] = useState<LaptopState | null>(null);
+  const online = status === "online" && laptop !== null;
 
   useEffect(() => {
     // Scanning a new QR into this same tab only changes the part after '#'.
@@ -37,24 +55,62 @@ export default function App() {
         if (next === "refused") forgetToken();
         setStatus(next);
         setMessage("");
-      }, (msg) => setMessage(msg.type === "error" ? msg.message : ""));
+      }, (msg) => {
+        if (msg.type === "state") setLaptop(msg);
+        else if (msg.type === "error") setMessage(msg.message);
+      });
     }
   }, []);
 
-  function playPause() {
-    navigator.vibrate?.(10);
-    connection.current?.send({ type: "cmd", id: `c-${nextId.current++}`, action: "play_pause" });
+  useEffect(() => {
+    if (status !== "online" || !message) return;
+    const timer = setTimeout(() => setMessage(""), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [message, status]);
+
+  function run(action: string, value?: number) {
+    setMessage("");
+    connection.current?.send({ type: "cmd", id: `c-${nextId.current++}`, action, value });
   }
 
+  /** A dimmed button still sends its tap: the laptop answers with the reason. */
+  function button(action: string, label: string, content: ReactNode, available = true) {
+    return (
+      <button className={action} aria-label={label} disabled={!online} aria-disabled={!available}
+        onClick={() => { navigator.vibrate?.(10); run(action); }}>
+        {content}
+      </button>
+    );
+  }
+
+  const volume = laptop?.volume ?? null;
+  const muted = laptop?.muted ?? false;
   return (
     <main>
-      <h1>Laze</h1>
-      <button aria-label="Play or pause" disabled={status !== "online"} onClick={playPause}>
-        <svg viewBox="0 0 48 24" aria-hidden="true">
-          <path d="M4 3v18l16-9zM28 3h5v18h-5zM38 3h5v18h-5z" />
-        </svg>
-      </button>
       <p role="status">{message || STATUS_TEXT[status]}</p>
+      <div className="controls">
+        <div className="row">
+          {button(muted ? "unmute" : "mute", muted ? "Unmute" : "Mute",
+            <Icon name={muted ? "muted" : "volume"} />, volume !== null)}
+          <span className="level">{volume === null ? "No volume" : muted ? `Muted (${volume}%)` : `${volume}%`}</span>
+        </div>
+        <div className="row">
+          {button("volume_down", "Volume down", "−", volume !== null)}
+          <VolumeSlider value={volume ?? 0} muted={muted} disabled={!online || volume === null}
+            onSet={(value) => run("set_volume", value)} onStep={run} />
+          {button("volume_up", "Volume up", "+", volume !== null)}
+        </div>
+        <div className="row">
+          {button("seek_back", "Back 10 seconds", "−10s", laptop?.seek)}
+          {button("seek_forward", "Forward 10 seconds", "+10s", laptop?.seek)}
+        </div>
+        <div className="row">
+          {button("previous", "Previous", <Icon name="previous" />, laptop?.previous)}
+          {button("next", "Next", <Icon name="next" />, laptop?.next)}
+        </div>
+        {button("play_pause", laptop?.playing ? "Pause" : "Play",
+          <Icon name={laptop?.playing ? "pause" : "play"} />)}
+      </div>
     </main>
   );
 }

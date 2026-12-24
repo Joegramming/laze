@@ -2,20 +2,41 @@ import json
 
 import pytest
 
-from agent.protocol import InvalidMessage, parse_auth, parse_command, parse_pair
+from agent.controllers.windows import WindowsController
+from agent.protocol import ACTIONS, InvalidMessage, parse_auth, parse_command, parse_pair
 
 GOOD = {"type": "cmd", "id": "c-1", "action": "play_pause"}
 
 
-def test_accepts_play_pause():
-    assert parse_command(json.dumps(GOOD)) == ("c-1", "play_pause")
+SET = {"type": "cmd", "id": "c-1", "action": "set_volume", "value": 40}
+
+
+@pytest.mark.parametrize("action", ACTIONS - {"set_volume"})
+def test_accepts_every_listed_action_and_the_controller_has_it(action):
+    assert parse_command(json.dumps(GOOD | {"action": action})) == ("c-1", action, ())
+    assert callable(getattr(WindowsController, action))
+
+
+@pytest.mark.parametrize("value", [0, 40, 100])
+def test_accepts_volume(value):
+    assert parse_command(json.dumps(SET | {"value": value})) == ("c-1", "set_volume", (value,))
+
+
+@pytest.mark.parametrize("raw", [
+    *(json.dumps(SET | {"value": v}) for v in (-1, 101, 40.0, 1e999, float("nan"), "40", True, None, [40])),
+    json.dumps(GOOD | {"action": "set_volume"}),
+    json.dumps(GOOD | {"value": 40}),
+])
+def test_refuses_bad_values(raw):
+    with pytest.raises(InvalidMessage):
+        parse_command(raw)
 
 
 @pytest.mark.parametrize("raw", [
     "", "not json", "[" * 4000, "null", "[]", "{}", '"play_pause"',
     *(json.dumps(GOOD | change) for change in [
         {"action": "shutdown"}, {"action": "PLAY_PAUSE"}, {"action": ["play_pause"]},
-        {"action": None}, {"type": "run"}, {"id": ""}, {"id": 1}, {"id": "x" * 65},
+        {"action": None}, {"action": "state"}, {"action": "phone_left"}, {"action": "__init__"}, {"type": "run"}, {"id": ""}, {"id": 1}, {"id": "x" * 65},
         {"command": "calc.exe"},
     ]),
     json.dumps({"type": "cmd", "action": "play_pause"}),

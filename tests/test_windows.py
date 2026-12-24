@@ -1,9 +1,10 @@
 import asyncio
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
-from agent.controllers import windows
+from agent.controllers import ActionFailed, windows
 from agent.controllers.windows import Status, WindowsController
 
 
@@ -13,10 +14,42 @@ class FakeSession:
         self.status = status
         self.presses = 0
         self.works = True
+        self.accepts = True  # False: takes the request, then does nothing
         self.handlers = []
+        self.title = "one"
+        self.position = timedelta(seconds=60)
+        self.updated = datetime.now(UTC)
+        self.controls = SimpleNamespace(
+            is_next_enabled=True, is_previous_enabled=True, is_playback_position_enabled=True)
 
     def get_playback_info(self):
-        return SimpleNamespace(playback_status=self.status)
+        return SimpleNamespace(playback_status=self.status, playback_rate=1.0, controls=self.controls)
+
+    def get_timeline_properties(self):
+        return SimpleNamespace(
+            position=self.position, last_updated_time=self.updated, end_time=timedelta(seconds=200),
+            min_seek_time=timedelta(0), max_seek_time=timedelta(seconds=200))
+
+    async def try_get_media_properties_async(self):
+        return SimpleNamespace(title=self.title, artist="someone")
+
+    async def try_skip_next_async(self):
+        if self.accepts:
+            self.title = "two"
+        return self.works
+
+    async def try_skip_previous_async(self):
+        if self.accepts:
+            self.position, self.updated = timedelta(0), datetime.now(UTC)
+        return self.works
+
+    async def try_change_playback_position_async(self, ticks):
+        if self.accepts:
+            self.position, self.updated = timedelta(microseconds=ticks / 10), datetime.now(UTC)
+        return self.works
+
+    def add_timeline_properties_changed(self, handler):
+        pass
 
     def add_playback_info_changed(self, handler):
         self.handlers.append(handler)
@@ -29,7 +62,7 @@ class FakeSession:
 
     async def try_toggle_play_pause_async(self):
         self.presses += 1
-        if self.works:
+        if self.works and self.accepts:
             await self.set(Status.PAUSED if self.status == Status.PLAYING else Status.PLAYING)
         return self.works
 
@@ -54,6 +87,9 @@ class FakeManager:
     def get_current_session(self):
         return self.current and Reissued(self.current)
 
+    def add_current_session_changed(self, handler):
+        pass
+
     def add_sessions_changed(self, handler):
         self.handler = handler
 
@@ -69,6 +105,15 @@ class FakeManager:
         await asyncio.sleep(0)
 
 
+def control(manager):
+    return WindowsController(manager, SimpleNamespace(state=lambda: (30, False)))
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    monkeypatch.setattr(windows, "CONFIRM_TIMEOUT_S", 0.15)
+
+
 @pytest.fixture(autouse=True)
 def keys(monkeypatch):
     pressed = []
@@ -79,74 +124,143 @@ def keys(monkeypatch):
 async def test_second_press_resumes_same_player_after_windows_switches(keys):
     youtube, spotify = FakeSession("Brave"), FakeSession("Spotify")
     manager = FakeManager(youtube, spotify)
-    laze = WindowsController(manager)
-    await laze.play_pause()
+    laze = control(manager)
+    await (await laze.play_pause())
     manager.current = spotify
-    await laze.play_pause()
+    await (await laze.play_pause())
     assert (youtube.presses, spotify.presses, youtube.status) == (2, 0, Status.PLAYING)
     assert keys == []
 
 
 async def test_player_started_after_last_press_is_picked():
     youtube, spotify = FakeSession("Brave"), FakeSession("Spotify", Status.PAUSED)
-    laze = WindowsController(FakeManager(youtube, spotify))
-    await laze.play_pause()
+    laze = control(FakeManager(youtube, spotify))
+    await (await laze.play_pause())
     await spotify.set(Status.PLAYING)
-    await laze.play_pause()
-    await laze.play_pause()
+    await (await laze.play_pause())
+    await (await laze.play_pause())
     assert (youtube.presses, spotify.presses) == (1, 2)
 
 
 async def test_start_counts_even_if_paused_again_before_the_press():
     youtube, spotify = FakeSession("Brave"), FakeSession("Spotify", Status.PAUSED)
-    laze = WindowsController(FakeManager(youtube, spotify))
-    await laze.play_pause()
+    laze = control(FakeManager(youtube, spotify))
+    await (await laze.play_pause())
     await spotify.set(Status.PLAYING)
     await spotify.set(Status.PAUSED)
-    await laze.play_pause()
+    await (await laze.play_pause())
     assert spotify.presses == 1
 
 
 async def test_track_change_in_another_player_is_not_a_start():
     youtube, spotify = FakeSession("Brave"), FakeSession("Spotify")
-    laze = WindowsController(FakeManager(youtube, spotify))
-    await laze.play_pause()
+    laze = control(FakeManager(youtube, spotify))
+    await (await laze.play_pause())
     await spotify.set(Status.CHANGING)
     await spotify.set(Status.PLAYING)
-    await laze.play_pause()
+    await (await laze.play_pause())
     assert (youtube.presses, spotify.presses) == (2, 0)
 
 
 async def test_newly_opened_player_is_picked_even_from_the_same_app():
     first, second = FakeSession("Brave"), FakeSession("Brave")
     manager = FakeManager(first)
-    laze = WindowsController(manager)
-    await laze.play_pause()
+    laze = control(manager)
+    await (await laze.play_pause())
     await manager.open(second)
-    await laze.play_pause()
+    await (await laze.play_pause())
     assert (first.presses, second.presses) == (1, 1)
 
 
 async def test_picks_windows_current_player_after_remembered_one_closes():
     youtube, spotify = FakeSession("Brave"), FakeSession("Spotify")
     manager = FakeManager(youtube, spotify)
-    laze = WindowsController(manager)
-    await laze.play_pause()
+    laze = control(manager)
+    await (await laze.play_pause())
     manager.current = spotify
     await manager.close(youtube)
-    await laze.play_pause()
+    await (await laze.play_pause())
     assert (youtube.presses, spotify.presses) == (1, 1)
 
 
 async def test_failed_request_is_an_error_and_presses_no_key(keys):
     youtube = FakeSession("Brave")
     youtube.works = False
-    laze = WindowsController(FakeManager(youtube))
-    with pytest.raises(RuntimeError):
+    laze = control(FakeManager(youtube))
+    with pytest.raises(ActionFailed):
         await laze.play_pause()
     assert keys == []
 
 
-async def test_media_key_when_no_player_is_listed(keys):
-    await WindowsController(FakeManager()).play_pause()
-    assert keys == [windows.VK_MEDIA_PLAY_PAUSE]
+@pytest.mark.parametrize("action, key", [
+    ("play_pause", windows.VK_MEDIA_PLAY_PAUSE), ("next", windows.VK_MEDIA_NEXT),
+    ("previous", windows.VK_MEDIA_PREVIOUS)])
+async def test_media_key_when_no_player_is_listed(keys, action, key):
+    with pytest.raises(ActionFailed, match="media key"):
+        await getattr(control(FakeManager()), action)()
+    assert keys == [key]
+
+
+async def test_seek_without_a_player_presses_nothing(keys):
+    with pytest.raises(ActionFailed):
+        await control(FakeManager()).seek_forward()
+    assert keys == []
+
+
+ALL = ["play_pause", "next", "previous", "seek_back", "seek_forward"]
+
+
+@pytest.mark.parametrize("action", ALL)
+async def test_working_action_is_confirmed(action):
+    await (await getattr(control(FakeManager(FakeSession("Brave"))), action)())
+
+
+@pytest.mark.parametrize("action", ALL)
+async def test_accepted_but_nothing_changed_is_an_error(action, keys):
+    youtube = FakeSession("Brave")
+    youtube.accepts = False
+    confirmation = await getattr(control(FakeManager(youtube)), action)()
+    with pytest.raises(ActionFailed, match="nothing changed"):
+        await confirmation
+    assert keys == []
+
+
+@pytest.mark.parametrize("action, control_name", [
+    ("next", "is_next_enabled"), ("previous", "is_previous_enabled"),
+    ("seek_forward", "is_playback_position_enabled")])
+async def test_unavailable_action_says_so_and_sends_nothing(action, control_name, keys):
+    youtube = FakeSession("Brave")
+    setattr(youtube.controls, control_name, False)
+    laze = control(FakeManager(youtube))
+    assert laze.state()[action.split("_")[0]] is False
+    with pytest.raises(ActionFailed, match="isn't available"):
+        await getattr(laze, action)()
+    assert (youtube.title, youtube.position, keys) == ("one", timedelta(seconds=60), [])
+
+
+async def test_two_quick_presses_are_both_confirmed():
+    laze = control(FakeManager(FakeSession("Brave")))
+    await asyncio.gather(await laze.play_pause(), await laze.play_pause())
+
+
+async def test_seek_counts_time_since_the_last_report_and_stays_inside_the_video():
+    youtube = FakeSession("Brave")
+    youtube.updated -= timedelta(seconds=30)  # so playback is really at 90
+    laze = control(FakeManager(youtube))
+    await (await laze.seek_forward())
+    assert abs(youtube.position - timedelta(seconds=100)) < timedelta(seconds=1)
+    youtube.position = timedelta(seconds=195)
+    await (await laze.seek_forward())
+    assert youtube.position == timedelta(seconds=200)
+    youtube.position = timedelta(seconds=4)
+    await (await laze.seek_back())
+    assert youtube.position == timedelta(0)
+
+
+async def test_a_change_on_the_laptop_is_announced():
+    youtube = FakeSession("Brave")
+    laze = control(FakeManager(youtube))
+    seen = []
+    laze.on_change = lambda: seen.append(laze.state()["playing"])
+    await youtube.set(Status.PAUSED)
+    assert seen == [False]

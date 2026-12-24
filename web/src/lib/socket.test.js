@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
 import { connect } from "./socket.ts";
 
-let sockets, statuses, connection;
+let sockets, statuses, messages, connection;
 
 class FakeSocket {
   static OPEN = 1;
@@ -21,11 +21,12 @@ beforeEach(() => {
   mock.timers.enable({ apis: ["setTimeout"] });
   sockets = [];
   statuses = [];
+  messages = [];
   globalThis.WebSocket = FakeSocket;
   globalThis.location = { host: "laptop:8765" };
   globalThis.window = new EventTarget();
   globalThis.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  connection = connect("secret", (value) => statuses.push(value), () => {});
+  connection = connect("secret", (value) => statuses.push(value), (msg) => messages.push(msg));
 });
 
 test("waits longer after each failure, up to 8 seconds", () => {
@@ -98,6 +99,26 @@ test("keeps retrying when the laptop can't read its list", () => {
 test("close stops retrying", () => {
   sockets[0].drop();
   connection.close();
+  mock.timers.tick(60000);
+  assert.equal(sockets.length, 1);
+});
+
+test("a command with no answer says so and reconnects", () => {
+  sockets[0].accept();
+  connection.send({ id: "c-1" });
+  connection.send({ id: "c-2" });
+  sockets[0].onmessage({ data: '{"type":"ack","id":"c-1"}' });
+  sockets[0].onmessage({ data: '{"type":"state"}' }); // not an answer to c-2
+  mock.timers.tick(4000);
+  assert.equal(messages.at(-1).code, "lost");
+  mock.timers.tick(500);
+  assert.equal(sockets.length, 2);
+});
+
+test("an answered command keeps the connection", () => {
+  sockets[0].accept();
+  connection.send({ id: "c-1" });
+  sockets[0].onmessage({ data: '{"type":"error","id":"c-1"}' });
   mock.timers.tick(60000);
   assert.equal(sockets.length, 1);
 });

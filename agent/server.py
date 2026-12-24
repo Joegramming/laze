@@ -1,10 +1,12 @@
 import asyncio
 import logging
+from contextlib import suppress
 from ipaddress import ip_address
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
+from agent.controllers import ActionFailed
 from agent.pairing import Pairing, Phone
 from agent.protocol import InvalidMessage, parse_auth, parse_command, parse_pair
 
@@ -19,6 +21,7 @@ CONTROLLER = web.AppKey("controller", object)
 PAIRING = web.AppKey("pairing", Pairing)
 ORIGINS = web.AppKey("origins", frozenset)
 CONNECTED = web.AppKey("connected", dict[web.WebSocketResponse, Phone])
+CHANGED = web.AppKey("changed", set[asyncio.Event])  # one per connection
 
 log = logging.getLogger(__name__)
 
@@ -87,36 +90,87 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
     phone = await authenticate(ws, pairing)
     if phone is None:
         return ws
+    controller = request.app[CONTROLLER]
     connected[ws] = phone
+    changed = asyncio.Event()
+    request.app[CHANGED].add(changed)
+    tasks: set[asyncio.Task] = set()
+
+    def start(coroutine) -> None:
+        task = asyncio.create_task(coroutine)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
     try:
         await ws.send_json({"type": "hello"})
+        start(send_changes(ws, controller, changed, lambda: phone in pairing.phones))
         async for msg in ws:
             # Checked every time: a removed phone's waiting commands must not run.
             if phone not in pairing.phones or msg.type is WSMsgType.ERROR:
                 break
-            await ws.send_json(await reply_to(msg, request.app[CONTROLLER]))
+            reply, confirmation = await reply_to(msg, controller)
+            if confirmation:
+                start(report_failure(ws, reply["id"], confirmation))
+            await ws.send_json(reply)
     except ConnectionResetError:
         pass  # the phone left, or was removed, before our reply
     finally:
+        for task in list(tasks):
+            task.cancel()
+        request.app[CHANGED].discard(changed)
         del connected[ws]
+        controller.phone_left()
     return ws
 
 
-async def reply_to(msg, controller) -> dict:
+async def send_changes(ws, controller, changed: asyncio.Event, is_paired) -> None:
+    """Send the state now and after each change. A slow phone skips to the newest."""
+    sent = None
+    try:
+        while is_paired():
+            changed.clear()
+            state = {"type": "state"} | controller.state()
+            if state != sent:
+                await ws.send_json(state)
+                sent = state
+            await changed.wait()
+    except ConnectionResetError:
+        pass
+    except Exception:
+        log.exception("reading the state failed")
+        await ws.close(code=WSCloseCode.INTERNAL_ERROR)  # the phone reconnects and retries
+
+
+async def report_failure(ws, cmd_id: str, confirmation) -> None:
+    """Tell the phone if an accepted request turns out to have done nothing."""
+    try:
+        await confirmation
+    except Exception as exc:
+        with suppress(ConnectionResetError):
+            await ws.send_json(failure(cmd_id, exc))
+
+
+def failure(cmd_id: str, exc: Exception) -> dict:
+    if not isinstance(exc, ActionFailed):
+        log.error("action failed", exc_info=exc)
+        exc = "Windows could not do that"
+    return {"type": "error", "id": cmd_id, "code": "failed", "message": str(exc)}
+
+
+async def reply_to(msg, controller) -> tuple[dict, object]:
+    """Run a command. Return the reply, and a confirmation to wait for or None."""
     try:
         if msg.type is not WSMsgType.TEXT:
             raise InvalidMessage("expected text")
-        cmd_id, action = parse_command(msg.data)
+        cmd_id, action, args = parse_command(msg.data)
     except InvalidMessage as exc:
-        return {"type": "error", "code": "invalid", "message": str(exc)}
+        return {"type": "error", "code": "invalid", "message": str(exc)}, None
     try:
-        if action == "play_pause":
-            await controller.play_pause()
-    except Exception:
-        log.exception("%s failed", action)
-        return {"type": "error", "id": cmd_id, "code": "failed",
-                "message": "Windows could not do that"}
-    return {"type": "ack", "id": cmd_id}
+        # Safe: parse_command only returns names from the fixed list in protocol.py.
+        confirmation = await getattr(controller, action)(*args)
+    except Exception as exc:
+        return failure(cmd_id, exc), None
+    return {"type": "ack", "id": cmd_id}, confirmation
 
 
 async def remove_phone(app: web.Application, number: int) -> bool:
@@ -138,6 +192,8 @@ def create_app(controller, pairing: Pairing, host: str = LOOPBACK) -> web.Applic
     app[CONTROLLER] = controller
     app[PAIRING] = pairing
     app[CONNECTED] = {}
+    app[CHANGED] = set()
+    controller.on_change = lambda: [event.set() for event in app[CHANGED]]
     # Fixed at startup: never derived from a request, which an attacker controls.
     app[ORIGINS] = frozenset(f"http://{h}:{PORT}" for h in (LOOPBACK, "localhost", host))
     app.on_shutdown.append(close_all)
