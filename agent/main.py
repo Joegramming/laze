@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import ctypes
 import errno
 import logging
@@ -61,6 +62,21 @@ def claim_only_copy() -> int | None:
     return mutex
 
 
+class KeepListening(asyncio.IocpProactor):
+    """Without this, one connection cut off too early makes asyncio stop accepting any, for good."""
+
+    def accept(self, listener: socket.socket) -> asyncio.Task:
+        return asyncio.get_running_loop().create_task(self._accept(listener))
+
+    async def _accept(self, listener: socket.socket):
+        while True:
+            waiting = super().accept(listener)  # outside the try: this fails if the listener itself is broken
+            try:
+                return await waiting
+            except OSError:
+                pass  # only that connection is lost
+
+
 def main() -> None:
     """Run Laze. There is no terminal, so every failure must end in a message box."""
     mutex = claim_only_copy()
@@ -109,6 +125,7 @@ def run() -> None:
         # run_app calls print once it is listening, so a QR never appears too early.
         # It returns once it has stopped listening and closed every connection.
         web.run_app(app(), port=PORT, host=sorted({LOOPBACK, host}), shutdown_timeout=2,
+                    loop=asyncio.ProactorEventLoop(KeepListening()),
                     print=lambda *_: tray.append(Tray(running[0], host, folder / "laze.log")))
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.WSAEADDRINUSE):

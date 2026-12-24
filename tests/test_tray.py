@@ -1,8 +1,10 @@
 import asyncio
 import socket
+import struct
 import threading
 import time
 from concurrent.futures import Future
+from contextlib import suppress
 from types import SimpleNamespace
 
 import aiohttp
@@ -309,6 +311,36 @@ def test_quit_closes_connections_and_frees_the_port(run_laze):
     thread.join(5)
     assert result == {"code": WSCloseCode.GOING_AWAY} and errors == []
     assert time.monotonic() - began < 8
+
+
+def test_connections_cut_off_at_once_do_not_stop_new_ones(run_laze):
+    address, result = (HOST, run_laze.port), {}
+
+    def stranger():
+        for _ in range(100):
+            with suppress(OSError):
+                socket.create_connection(address, 1).close()
+                break
+            time.sleep(0.05)
+        try:
+            for _ in range(500):
+                with socket.socket() as s:
+                    s.settimeout(1)
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))  # close = cut off
+                    s.connect(address)
+            with socket.create_connection(address, 2) as s:
+                s.sendall(b"GET / HTTP/1.1\r\nHost: laze\r\n\r\n")
+                result["answer"] = s.recv(12)
+        except OSError as exc:
+            result["answer"] = exc
+        finally:
+            FakeIcon.made.click("Quit")
+
+    thread = threading.Thread(target=stranger)
+    thread.start()
+    errors = run_laze()
+    thread.join(5)
+    assert result == {"answer": b"HTTP/1.1 200"} and errors == []
 
 
 def test_quit_works_while_a_question_is_open(run_laze, monkeypatch):
