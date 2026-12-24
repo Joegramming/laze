@@ -23,7 +23,6 @@ class FakeController:
         self.gate = None
         self.confirmation = None
         self.volume = 30
-        self.left = 0
 
     def state(self):
         return {"volume": self.volume}
@@ -34,9 +33,6 @@ class FakeController:
 
     async def set_volume(self, value):
         self.set(value)
-
-    def phone_left(self):
-        self.left += 1
 
     async def play_pause(self):
         self.calls += 1
@@ -162,13 +158,6 @@ async def test_late_failure_is_reported_and_does_not_block_other_commands(client
     gate.set()
     reply = await ws.receive_json(timeout=2)
     assert (reply["id"], reply["message"]) == ("c-1", "nothing changed")
-
-
-async def test_controller_is_told_when_a_phone_leaves(client, controller, pairing):
-    ws = await connect(client, pair_directly(pairing)[1])
-    await ws.close()
-    await asyncio.sleep(0.05)
-    assert controller.left == 1
 
 
 # --- unpaired devices

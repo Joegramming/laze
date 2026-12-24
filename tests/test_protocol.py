@@ -36,7 +36,7 @@ def test_refuses_bad_values(raw):
     "", "not json", "[" * 4000, "null", "[]", "{}", '"play_pause"',
     *(json.dumps(GOOD | change) for change in [
         {"action": "shutdown"}, {"action": "PLAY_PAUSE"}, {"action": ["play_pause"]},
-        {"action": None}, {"action": "state"}, {"action": "phone_left"}, {"action": "__init__"}, {"type": "run"}, {"id": ""}, {"id": 1}, {"id": "x" * 65},
+        {"action": None}, {"action": "state"}, {"action": "on_change"}, {"action": "__init__"}, {"type": "run"}, {"id": ""}, {"id": 1}, {"id": "x" * 65},
         {"command": "calc.exe"},
     ]),
     json.dumps({"type": "cmd", "action": "play_pause"}),

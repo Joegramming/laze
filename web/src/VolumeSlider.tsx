@@ -17,11 +17,11 @@ export default function VolumeSlider({ value, muted, disabled, onSet, onStep }: 
   function down(event: PointerEvent<HTMLDivElement>) {
     if (disabled || drag.current || !event.isPrimary) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = startDrag(event.clientX, event.currentTarget.clientWidth, value, setDragged, onSet);
+    drag.current = startDrag(event.clientX, event.currentTarget.clientWidth, value,
+      (next) => { setDragged(next); onSet(next); });
   }
 
   function up() {
-    drag.current?.end();
     drag.current = null;
     setDragged(null);
   }
@@ -38,7 +38,7 @@ export default function VolumeSlider({ value, muted, disabled, onSet, onStep }: 
       className="slider" role="slider" tabIndex={disabled ? -1 : 0} aria-label="Volume"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown}
       aria-valuetext={`${shown}%${muted ? ", muted" : ""}`} aria-disabled={disabled}
-      onPointerDown={down} onPointerMove={(event) => event.isPrimary && drag.current?.move(event.clientX)}
+      onPointerDown={down} onPointerMove={(event) => event.isPrimary && drag.current?.(event.clientX)}
       onPointerUp={(event) => event.isPrimary && up()}
       onPointerCancel={(event) => event.isPrimary && up()} onKeyDown={key}
     >

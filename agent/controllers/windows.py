@@ -19,6 +19,7 @@ VK_MEDIA_PREVIOUS = 0xB1
 VK_MEDIA_PLAY_PAUSE = 0xB3
 KEYEVENTF_KEYUP = 0x0002
 SEEK_STEP = timedelta(seconds=10)
+VOLUME_STEP = 5
 CONFIRM_TIMEOUT_S = 3
 
 # Waits until an accepted request has visibly worked, or raises ActionFailed.
@@ -128,19 +129,16 @@ class WindowsController:
         self._volume.set_level(level)
 
     async def volume_up(self) -> None:
-        self._volume.up()
+        self._volume.step(VOLUME_STEP)
 
     async def volume_down(self) -> None:
-        self._volume.down()
+        self._volume.step(-VOLUME_STEP)
 
     async def mute(self) -> None:
-        self._volume.mute()
+        self._volume.set_muted(True)
 
     async def unmute(self) -> None:
-        self._volume.unmute()
-
-    def phone_left(self) -> None:
-        self._volume.stop_rise()
+        self._volume.set_muted(False)
 
     async def _skip(self, name: str, player: Player, request: Callable) -> Confirmation:
         track, position = await player.track(), player.position()

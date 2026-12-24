@@ -122,3 +122,29 @@ test("an answered command keeps the connection", () => {
   mock.timers.tick(60000);
   assert.equal(sockets.length, 1);
 });
+
+test("while dragging, only the newest waiting value is sent", () => {
+  const answer = (id) => sockets[0].onmessage({ data: `{"type":"ack","id":"${id}"}` });
+  const sent = () => sockets[0].sent.slice(1).map((text) => JSON.parse(text).id);
+  sockets[0].accept();
+  for (const id of ["c-1", "c-2", "c-3"]) connection.sendNewest({ id });
+  connection.send({ id: "pause" }); // other buttons don't wait
+  assert.deepEqual(sent(), ["c-1", "pause"]);
+  answer("c-1");
+  assert.deepEqual(sent(), ["c-1", "pause", "c-3"]);
+  answer("c-3");
+  connection.sendNewest({ id: "c-4" });
+  assert.deepEqual(sent(), ["c-1", "pause", "c-3", "c-4"]);
+});
+
+test("a drag cut off by a lost connection is not finished later", () => {
+  sockets[0].accept();
+  connection.sendNewest({ id: "c-1" });
+  connection.sendNewest({ id: "c-2" });
+  sockets[0].drop();
+  mock.timers.tick(500);
+  sockets[1].accept();
+  assert.equal(sockets[1].sent.length, 1);
+  connection.sendNewest({ id: "c-3" });
+  assert.equal(sockets[1].sent.length, 2);
+});

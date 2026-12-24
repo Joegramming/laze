@@ -119,7 +119,6 @@ async def websocket(request: web.Request) -> web.WebSocketResponse:
             task.cancel()
         request.app[CHANGED].discard(changed)
         del connected[ws]
-        controller.phone_left()
     return ws
 
 

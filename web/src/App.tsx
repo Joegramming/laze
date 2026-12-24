@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { forgetToken, pair, savedToken, takeCode } from "./lib/pairing.ts";
-import { connect, type Connection, type LaptopState, type Status } from "./lib/socket.ts";
+import { connect, type Command, type Connection, type LaptopState, type Status } from "./lib/socket.ts";
 import VolumeSlider from "./VolumeSlider.tsx";
 
 const UNPAIRED = "Scan the QR on your laptop";
@@ -68,10 +68,12 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [message, status]);
 
-  function run(action: string, value?: number) {
+  function command(action: string, value?: number): Command {
     setMessage("");
-    connection.current?.send({ type: "cmd", id: `c-${nextId.current++}`, action, value });
+    return { type: "cmd", id: `c-${nextId.current++}`, action, value };
   }
+
+  const run = (action: string) => connection.current?.send(command(action));
 
   /** A dimmed button still sends its tap: the laptop answers with the reason. */
   function button(action: string, label: string, content: ReactNode, available = true) {
@@ -97,7 +99,7 @@ export default function App() {
         <div className="row">
           {button("volume_down", "Volume down", "−", volume !== null)}
           <VolumeSlider value={volume ?? 0} muted={muted} disabled={!online || volume === null}
-            onSet={(value) => run("set_volume", value)} onStep={run} />
+            onSet={(value) => connection.current?.sendNewest(command("set_volume", value))} onStep={run} />
           {button("volume_up", "Volume up", "+", volume !== null)}
         </div>
         <div className="row">
