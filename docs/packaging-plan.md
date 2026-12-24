@@ -1,7 +1,7 @@
 # Packaging plan: Laze as an .exe
 
 Written for 1.3.0. Nothing here ships yet. A working prototype is on the
-`packaging-prototype` branch.
+`packaging-prototype` branch, which is not on GitHub yet.
 
 ## Recommendation
 

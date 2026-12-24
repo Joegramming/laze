@@ -48,9 +48,9 @@ Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 [latest release](https://github.com/Joegramming/laze/releases/latest) and download
 the zip named after the version, like `laze-1.3.0.zip`. Don't use **Source code
 (zip)**: it needs extra tools. Extract the zip to a folder you'll keep, open the
-`laze` folder inside it, and double-click `laze.cmd`. The first start needs internet and takes longer while it
-installs its packages. Its window then closes, and a moon icon appears near the
-clock, or behind the **^** arrow.
+folder named after the version inside it, and double-click `laze.cmd`. The first
+start needs internet and takes longer while it installs its packages. Its window
+then closes, and a moon icon appears near the clock, or behind the **^** arrow.
 
 **3. Pair your phone.** Scan the QR code that opens. It works once, for 2 minutes.
 When the buttons appear, bookmark the page or add it to your home screen.
@@ -71,8 +71,8 @@ it for you.
 
 Quit Laze and download the new zip from the
 [latest release](https://github.com/Joegramming/laze/releases/latest), as in step 2.
-Extract it, open the `laze` folder inside, and copy everything there into your old
-Laze folder, replacing the files. Then start `laze.cmd` again. Your phones stay
+Extract it, open the folder named after the version, and copy everything there into
+your old Laze folder, replacing the files. Then start `laze.cmd` again. Your phones stay
 paired.
 
 ## If it doesn't work
@@ -110,8 +110,9 @@ Reserving both IP addresses in your router stops them from changing.
 - Only paired phones can control the laptop, and only with a fixed list of
   media actions.
 - Phones can be paired or removed only from the laptop itself.
-- Once running, Laze contacts only GitHub, to check for a new version. GitHub sees your
-  internet address, as with any website, but nothing about your phones or media.
+- Once running, Laze contacts only GitHub, to check for a new version. GitHub sees
+  your internet address, as with any website, but nothing about your phones or
+  media.
 - **Traffic is not encrypted.** Someone able to capture traffic on your Wi-Fi
   could see what's playing, copy your phone's key and control your media.
   Removing the phone from the moon's menu makes its key useless.

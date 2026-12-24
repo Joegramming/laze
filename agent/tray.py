@@ -1,7 +1,8 @@
 """The tray icon and its windows.
 
-Three threads: the server's, the icon's and the windows'. A fourth only looks for updates. Only the server's thread may
+Three threads: the server's, the icon's and the windows'. Only the server's thread may
 touch phones and connections, so the windows hand it work through _ask and wait.
+A fourth only looks for updates.
 """
 import asyncio
 import ctypes
