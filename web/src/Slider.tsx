@@ -52,7 +52,8 @@ export default function Slider({ label, value, max, disabled, text, onDrag, onRe
       onPointerUp={end} onPointerCancel={end}
     >
       <div className="track"><div className="fill" style={{ width: place }} /></div>
-      <div className="thumb" style={{ left: place }} />
+      {/* Shifted by its own share, so the dot stays inside the track at both ends. */}
+      <div className="thumb" style={{ left: place, transform: `translate(-${place}, -50%)` }} />
     </div>
   );
 }

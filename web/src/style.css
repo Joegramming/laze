@@ -1,31 +1,62 @@
-:root { color-scheme: dark; font: 1.125rem system-ui, sans-serif; background: #000; color: #b8b2a7; overscroll-behavior: none; }
-body { margin: 0; }
-/* The bottom space keeps play/pause clear of the phone's swipe-up-to-go-home area. */
-main { box-sizing: border-box; min-height: 100dvh; max-width: 28rem; margin: 0 auto; padding: 1.25rem 1.25rem 3.5rem; display: flex; flex-direction: column; gap: .75rem; user-select: none; -webkit-user-select: none; }
-p { margin: 0; text-align: center; }
-[role="status"] { min-height: 2.8em; font-size: .9rem; line-height: 1.4; }
-.now { min-height: 7rem; }
-.title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
-.artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .9rem; color: #8a8478; }
-.time { min-width: 2.75rem; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.now .slider { height: 2.75rem; }
-.controls { margin-top: auto; display: grid; gap: .75rem; }
-.row { display: flex; align-items: center; gap: .75rem; }
-button { flex: 1; min-width: 0; height: clamp(3rem, 8dvh, 4.25rem); padding: 0; border: 0; border-radius: 1.25rem; background: #1a1917; color: inherit; font: inherit; font-size: 1.25rem; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:active { background: #2b2925; }
-button:disabled, button[aria-disabled="true"] { background: #0d0d0c; color: #6b675f; }
-button:focus-visible, .slider:focus-visible { outline: 3px solid #7a9cc4; outline-offset: 2px; }
-.mute, .unmute, .volume_down, .volume_up { flex: 0 0 3rem; height: 3.5rem; }
-.volume_down, .volume_up { font-size: 1.75rem; }
-.play_pause { height: clamp(5rem, 16dvh, 7.5rem); border-radius: 2rem; background: #2b2925; }
-.play_pause:active { background: #3a3731; }
-svg { display: block; margin: auto; width: 1.9rem; fill: currentColor; }
-.play_pause svg { width: 3.5rem; }
-.level { font-variant-numeric: tabular-nums; }
-.slider { flex: 1; position: relative; height: 3.5rem; margin: 0 .5rem; border-radius: .5rem; touch-action: none; }
-.track { position: absolute; inset: calc(50% - .25rem) 0; border-radius: .25rem; background: #2b2925; overflow: hidden; }
-.fill { height: 100%; background: #8a8478; }
-.thumb { position: absolute; top: 50%; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #b8b2a7; transform: translate(-50%, -50%); }
-.slider[aria-disabled="true"] :is(.fill, .thumb) { background: #3a3731; }
-/* Short screens: shrink everything a little instead of scrolling. */
-@media (max-height: 680px) { :root { font-size: 1rem; } }
+@font-face { font-family: "Familjen Grotesk"; font-weight: 400 700; font-display: block; src: url("./fonts/familjen-grotesk-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Familjen Grotesk"; font-weight: 400 700; font-display: swap; src: url("./fonts/familjen-grotesk-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* --u is one pixel of the 411x900 design. It shrinks on smaller screens, so nothing collides. */
+:root { --u: max(.711px, min(1px, 100vw / 411, 100dvh / 900)); color-scheme: dark; font-family: "Familjen Grotesk", system-ui, sans-serif; background: #000; color: #e3b987; overscroll-behavior: none; }
+body, h1, p { margin: 0; }
+main { position: relative; box-sizing: border-box; height: 100dvh; min-height: 640px; padding: calc(36 * var(--u)) max(20px, 32 * var(--u), 50% - 173.5px) calc(360 * var(--u)); display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none; }
+/* Android's swipe up to go home starts here, so this strip covers the moon and takes the touch. */
+main::after { content: ""; position: absolute; inset: auto 0 0; height: 56px; z-index: 1; }
+
+.connection { font-size: max(14px, 15 * var(--u)); color: #a17b54; }
+.now { flex: 1; display: flex; flex-direction: column; }
+/* The padding leaves room for letters that hang below the last line; the margin takes it back. */
+h1 { flex-shrink: 0; margin: calc(44 * var(--u) - .12em) 0 -.12em; padding: .12em 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; font-size: calc(42 * var(--u)); line-height: 1.06; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; }
+h1.long { font-size: calc(30 * var(--u)); line-height: 1.15; -webkit-line-clamp: 5; }
+h1.quiet, .offline h1 { color: #a17b54; }
+.artist { flex-shrink: 0; margin-top: calc(14 * var(--u)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: max(16px, 18 * var(--u)); color: #a17b54; }
+/* Always there, and it takes all the spare height, so a message moves nothing. */
+.message { flex: 1 0 auto; min-height: 2.5em; margin-top: calc(10 * var(--u)); font-size: max(14px, 16 * var(--u)); line-height: 1.25; }
+.time { padding: 0 20px; font-size: 14px; color: #a17b54; font-variant-numeric: tabular-nums; }
+.time > div:last-child { display: flex; justify-content: space-between; margin-top: -4px; }
+.volume { margin-top: auto; padding-top: calc(14 * var(--u)); display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.level { width: 34px; text-align: right; font-size: 16px; color: #c99a66; font-variant-numeric: tabular-nums; }
+
+button { flex: none; padding: 0; border: 0; background: none; color: #c99a66; font: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:active { filter: brightness(1.3); }
+button:disabled, button[aria-disabled="true"] { color: #654830; filter: none; }
+:focus-visible { outline: 2px solid #f0cd9f; outline-offset: 3px; }
+svg { display: block; margin: auto; position: relative; top: -2px; width: calc(30 * var(--u)); fill: currentColor; }
+.volume button { width: 44px; height: 48px; font-size: 28px; line-height: 1; }
+.volume button:first-child { width: max(44px, 48 * var(--u)); }
+.volume svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Placed from the bottom center of the screen, around the moon. */
+.previous, .next, .seek_back, .seek_forward, .moon { position: absolute; }
+.previous, .next { bottom: calc(234 * var(--u)); width: calc(68 * var(--u)); height: calc(64 * var(--u)); }
+.previous { left: calc(50% - 189.5 * var(--u)); }
+.next { left: calc(50% + 121.5 * var(--u)); }
+.seek_back, .seek_forward { bottom: calc(274 * var(--u)); width: calc(76 * var(--u)); height: calc(64 * var(--u)); font-size: calc(25 * var(--u)); font-weight: 500; }
+.seek_back:enabled:not([aria-disabled="true"]), .seek_forward:enabled:not([aria-disabled="true"]) { color: #e3b987; }
+.seek_back { left: calc(50% - 94.5 * var(--u)); }
+.seek_forward { left: calc(50% + 18.5 * var(--u)); }
+.moon { left: calc(50% - 260 * var(--u)); bottom: calc(-260 * var(--u)); width: calc(520 * var(--u)); height: calc(520 * var(--u)); border-radius: 50%; background: #3b2715; color: #f6dab4; }
+.moon.playing { background: #7e5129; }
+/* Listed after .playing: with no connection the moon is dark whatever was playing. */
+.moon:disabled, div.moon { background: #150e07; color: #4a3520; }
+.moon:active { filter: brightness(1.1); }
+.moon:focus-visible { outline-offset: -8px; }
+/* The drawings are square: without this, taps beside the round edge would press play. */
+.moon svg { pointer-events: none; position: absolute; left: calc(222 * var(--u)); top: calc(70 * var(--u)); width: calc(76 * var(--u)); }
+.moon .craters { inset: 0; width: 100%; fill: #000; fill-opacity: .14; }
+@media (prefers-reduced-motion: no-preference) { .moon { transition: background 300ms, color 300ms; } }
+
+.slider { flex: 1; min-width: 0; position: relative; height: 44px; touch-action: none; }
+.track { position: absolute; inset: 20px 0; background: #3a2919; }
+.fill { height: 100%; background: #c08b52; }
+.thumb { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #e3b987; }
+.unmute ~ .slider .fill, .unmute ~ .slider .thumb { background: #7e5129; }
+.unmute ~ .level { color: #7e5f40; }
+.slider[aria-disabled="true"] .track { background: #1c140c; }
+.slider[aria-disabled="true"] :is(.fill, .thumb) { background: #4a3520; }
+.offline .level, .offline .time { color: #654830; }
