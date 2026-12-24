@@ -259,6 +259,7 @@ def run_laze(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setattr(main.sys, "argv", ["laze", "--local"])
     monkeypatch.setattr(main, "start_log", lambda folder: folder.mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(main, "MUTEX", f"Local\\LazeTest{port}")
     errors = []
     monkeypatch.setattr(main, "show_error", errors.append)
 
@@ -349,3 +350,46 @@ def test_laze_stops_with_an_error_if_the_tray_fails(run_laze, monkeypatch, probl
         run_laze()
     assert stopped.value.code == 1
     assert len(run_laze.errors) == 1
+
+
+def test_a_second_copy_says_so_and_touches_nothing(run_laze):
+    first = main.claim_only_copy()
+    try:
+        with pytest.raises(SystemExit):
+            run_laze()
+    finally:
+        main.kernel32.CloseHandle(first)
+    assert len(run_laze.errors) == 1 and "already running" in run_laze.errors[0]
+    assert not run_laze.devices.parent.exists()
+
+
+def test_the_lock_is_free_again_after_a_crash(run_laze, monkeypatch):
+    monkeypatch.setattr(main, "Pairing", lambda _: 1 / 0)
+    for _ in range(2):  # the second try must not say that Laze is already running
+        with pytest.raises(SystemExit) as stopped:
+            run_laze()
+        assert stopped.value.code == 1
+    assert len(run_laze.errors) == 2 and all("crashed" in error for error in run_laze.errors)
+
+
+@pytest.mark.parametrize("problem, message", [
+    ("port", "already in use"), ("network", "isn't connected"), ("option", "--nope"), ("copy", "couldn't copy")])
+def test_every_failed_start_shows_why(run_laze, monkeypatch, problem, message):
+    def fail(*_):
+        raise OSError("no")
+
+    if problem == "port":
+        def taken(app, **_):
+            app.close()
+            raise OSError(main.errno.EADDRINUSE, "taken")
+        monkeypatch.setattr(main.web, "run_app", taken)
+    elif problem == "network":
+        monkeypatch.setattr(main.sys, "argv", ["laze"])
+        monkeypatch.setattr(main.socket, "socket", lambda *_: fail())
+    elif problem == "option":
+        monkeypatch.setattr(main.sys, "argv", ["laze", "--nope"])
+    else:
+        monkeypatch.setattr(main, "copy_old_list", fail)
+    with pytest.raises((SystemExit, OSError)):
+        run_laze()
+    assert len(run_laze.errors) == 1 and message in run_laze.errors[0]

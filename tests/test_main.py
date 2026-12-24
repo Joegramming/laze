@@ -28,8 +28,14 @@ def test_start_copies_the_old_list_and_logs_to_the_new_folder(tmp_path, monkeypa
     _, token = old.redeem(old.new_code())
     monkeypatch.setattr(main.web, "run_app", lambda app, **_: app.close())  # don't open the port
 
+    # Not the real lock: the tests must also work while Laze is running.
+    class Lock:
+        def CreateMutexW(*_): return 1
+        def CloseHandle(*_): pass
+
+    monkeypatch.setattr(main.ctypes, "WinDLL", lambda *_, **__: Lock)
     monkeypatch.delitem(main.sys.modules, "agent.main")
-    runpy.run_module("agent.main", run_name="__main__")  # as laze.cmd starts it
+    runpy.run_module("agent.main", run_name="__main__")  # as agent.start does
 
     folder = tmp_path / "Local" / "Laze"
     assert Pairing(folder / "devices.json").verify(token)

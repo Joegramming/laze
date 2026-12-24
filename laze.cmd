@@ -17,7 +17,7 @@ if not exist web\node_modules (
   call npm --prefix web ci || goto failed
 )
 call npm --prefix web run build --silent || goto failed
-.venv\Scripts\python -m agent.main %* || goto failed
+.venv\Scripts\python -m agent.start %* || goto failed
 exit /b 0
 
 :failed

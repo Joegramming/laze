@@ -17,7 +17,12 @@ from agent.pairing import Pairing, copy_old_list
 from agent.server import LOOPBACK, PORT, create_app
 from agent.tray import Tray
 
+MUTEX = "Local\\Laze"
+ERROR_ALREADY_EXISTS = 183
 
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.CreateMutexW.restype = ctypes.c_void_p
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 log = logging.getLogger("agent.main")  # __name__ is "__main__" when started with -m
 
 
@@ -47,13 +52,45 @@ def lan_ip() -> str:
     return ip
 
 
+def claim_only_copy() -> int | None:
+    """Hold a lock that Windows drops when Laze ends, even in a crash. None: another copy has it."""
+    mutex = kernel32.CreateMutexW(None, False, MUTEX)
+    if mutex and ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        kernel32.CloseHandle(mutex)
+        return None
+    return mutex
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="laze")
-    parser.add_argument("--local", action="store_true", help="only this laptop can connect")
-    host = LOOPBACK if parser.parse_args().local else lan_ip()
+    """Run Laze. There is no terminal, so every failure must end in a message box."""
+    mutex = claim_only_copy()
+    if not mutex:
+        show_error("Laze is already running. Look for the moon icon near the clock, or behind the ^ arrow.")
+        sys.exit(1)
+    try:
+        run()
+        return
+    except SystemExit as exc:
+        problem = exc.code
+        log.error("stopped: %s", problem)
+    except Exception as exc:
+        problem = f"Laze crashed: {exc or type(exc).__name__}\n\nThe details are in laze.log in %LOCALAPPDATA%\\Laze."
+        log.exception("Laze crashed")
+    finally:
+        kernel32.CloseHandle(mutex)  # so Laze can start again while the message is open
+    show_error(str(problem))
+    sys.exit(1)
+
+
+def run() -> None:
+    """Returns after Quit. Exits with a message if Laze can't start or go on."""
     folder = Path(os.environ["LOCALAPPDATA"]) / "Laze"
     start_log(folder)
     log.info("Laze %s starting", __version__)
+    parser = argparse.ArgumentParser(prog="laze", add_help=False)
+    parser.error = sys.exit
+    parser.add_argument("--local", action="store_true", help="only this laptop can connect")
+    host = LOOPBACK if parser.parse_args().local else lan_ip()
     devices = folder / "devices.json"
     try:
         copy_old_list(Path(os.environ["APPDATA"]) / "Laze" / "devices.json", devices)
@@ -75,15 +112,14 @@ def main() -> None:
                     print=lambda *_: tray.append(Tray(running[0], host, folder / "laze.log")))
     except OSError as exc:
         if exc.errno in (errno.EADDRINUSE, errno.WSAEADDRINUSE):
-            sys.exit(f"Port {PORT} is already in use. Is Laze already running in another window?")
+            sys.exit(f"Port {PORT} is already in use by another program or an older Laze. Close it, then start Laze again.")
         raise
     finally:
         for t in tray:
             t.close()
     log.info("Laze stopped")
     if tray and tray[0].error:
-        show_error(f"Laze had to stop, and your phone can't use it until you start it again.\n\n{tray[0].error}")
-        sys.exit(1)
+        sys.exit(f"Laze had to stop, and your phone can't use it until you start it again.\n\n{tray[0].error}")
 
 
 if __name__ == "__main__":
