@@ -8,7 +8,9 @@ from datetime import UTC, datetime, timedelta
 from winrt.windows.media.control import (
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackInfo as PlaybackInfo,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    GlobalSystemMediaTransportControlsSessionTimelineProperties as Timeline,
 )
 
 from agent.controllers import ActionFailed
@@ -37,27 +39,38 @@ class Player:
     session: Session
     app: str
     status: Status
+    last_playback: PlaybackInfo
+    last_timeline: Timeline
     status_changes: int = 0
     title: str = ""
     artist: str = ""
     seek: tuple[timedelta, float] | None = None  # an unconfirmed skip: target, when sent
     reading: asyncio.Task | None = None  # the newest look-up of the title
 
+    # Around a change Windows can answer None for a moment, so keep its last real answer.
+    def playback(self) -> PlaybackInfo:
+        self.last_playback = self.session.get_playback_info() or self.last_playback
+        return self.last_playback
+
+    def timeline(self) -> Timeline:
+        self.last_timeline = self.session.get_timeline_properties() or self.last_timeline
+        return self.last_timeline
+
     def position(self) -> timedelta:
         """Where playback is now. Windows only reports where it was at the last change."""
-        timeline = self.session.get_timeline_properties()
+        timeline = self.timeline()
         position = timeline.position
-        info = self.session.get_playback_info()
+        info = self.playback()
         if info.playback_status == Status.PLAYING:
             position += (datetime.now(UTC) - timeline.last_updated_time) * (info.playback_rate or 1)
         return max(timeline.min_seek_time, min(position, timeline.max_seek_time))
 
     def length(self) -> int | None:
-        return round(self.session.get_timeline_properties().end_time.total_seconds()) or None
+        return round(self.timeline().end_time.total_seconds()) or None
 
     def can_seek(self) -> bool:
-        timeline = self.session.get_timeline_properties()
-        return (self.session.get_playback_info().controls.is_playback_position_enabled
+        timeline = self.timeline()
+        return (self.playback().controls.is_playback_position_enabled
                 and timeline.max_seek_time > timeline.min_seek_time)
 
     async def track(self) -> tuple | None:
@@ -65,7 +78,7 @@ class Player:
             media = await self.session.try_get_media_properties_async()
         except OSError:  # between tracks
             return None
-        return media.title, media.artist, self.session.get_timeline_properties().end_time
+        return media.title, media.artist, self.timeline().end_time
 
 
 class WindowsController:
@@ -92,7 +105,7 @@ class WindowsController:
     def state(self) -> dict:
         """What the phone's buttons need to know."""
         player = self._pick()
-        controls = player and player.session.get_playback_info().controls
+        controls = player and player.playback().controls
         volume, muted = self._volume.state()
         length = player and player.length()
         return {
@@ -101,7 +114,7 @@ class WindowsController:
             # The phone counts on from here, so no clock is needed on the wire.
             "position": round(player.position().total_seconds(), 1) if length else None,
             "length": length,  # None: a live stream, or not known
-            "rate": player and (player.session.get_playback_info().playback_rate or 1),
+            "rate": player and (player.playback().playback_rate or 1),
             "playing": player is not None and player.status == Status.PLAYING,
             # With no player, these two press the media key instead.
             "next": player is None or controls.is_next_enabled,
@@ -117,20 +130,20 @@ class WindowsController:
         self._require(await player.session.try_toggle_play_pause_async())
 
         async def changed() -> bool:
-            self._update(player, player.session.get_playback_info().playback_status)
+            self._update(player, player.playback().playback_status)
             return player.status_changes != before
 
         return self._confirm("Play/pause", changed)
 
     async def next(self) -> Confirmation:
         player = self._choose(VK_MEDIA_NEXT)
-        if not player.session.get_playback_info().controls.is_next_enabled:
+        if not player.playback().controls.is_next_enabled:
             raise ActionFailed("Next isn't available for this video")
         return await self._skip("Next", player, player.session.try_skip_next_async)
 
     async def previous(self) -> Confirmation:
         player = self._choose(VK_MEDIA_PREVIOUS)
-        if not player.session.get_playback_info().controls.is_previous_enabled:
+        if not player.playback().controls.is_previous_enabled:
             raise ActionFailed("Previous isn't available for this video")
         return await self._skip("Previous", player, player.session.try_skip_previous_async)
 
@@ -164,7 +177,7 @@ class WindowsController:
         self._require(await request())
 
         async def changed() -> bool:
-            if player.session.get_playback_info().playback_status == Status.CLOSED:
+            if player.playback().playback_status == Status.CLOSED:
                 return True
             now = await player.track()
             # Previous often restarts the same video instead.
@@ -181,7 +194,7 @@ class WindowsController:
         position = player.position()
         if player.seek and sent - player.seek[1] < CONFIRM_TIMEOUT_S:
             position = player.seek[0]  # not reported yet, and quick taps must add up
-        before = player.session.get_timeline_properties()
+        before = player.timeline()
         target = max(before.min_seek_time, min(move(position), before.max_seek_time))
         player.seek = seek = target, sent
         ticks = target // timedelta(microseconds=1) * 10
@@ -194,8 +207,8 @@ class WindowsController:
         async def changed() -> bool:
             if player.seek is not seek:
                 return True  # a newer skip replaced this one, and has its own check
-            now = player.session.get_timeline_properties()
-            rate = player.session.get_playback_info().playback_rate or 1
+            now = player.timeline()
+            rate = player.playback().playback_rate or 1
             played = timedelta(seconds=(self._loop.time() - sent) * rate)
             slack = timedelta(seconds=2)
             fresh = now.last_updated_time != before.last_updated_time or target == position
@@ -256,22 +269,35 @@ class WindowsController:
 
     def _refresh(self) -> None:
         for player in self._players:
-            self._update(player, player.session.get_playback_info().playback_status)
-        self._players = [p for p in self._players if p.status != Status.CLOSED]
+            self._update(player, player.playback().playback_status)
+        sessions = self._manager.get_sessions()
+        listed = {session.source_app_user_model_id for session in sessions}
+        # One that closed while Windows had no answer never reports CLOSED, but leaves the list.
+        self._players = [p for p in self._players if p.status != Status.CLOSED
+                         and (p.app in listed or p.session.get_playback_info())]
         # Windows returns new objects for every player on each change, so count per app.
         # shortcut: assumes new players are listed last, fix if two of one app get mixed up
         known = Counter(p.app for p in self._players)
-        for session in self._manager.get_sessions():
+        for session in sessions:
             app = session.source_app_user_model_id
             if known[app]:
                 known[app] -= 1
             else:
-                self._watch(Player(session, app, Status.CLOSED))
+                self._watch(session, app)
 
-    def _watch(self, player: Player) -> None:
+    def _watch(self, session: Session, app: str) -> None:
+        playback, timeline = session.get_playback_info(), session.get_timeline_properties()
+        if not playback or not timeline:  # no answer yet: look again when it changes
+            session.add_playback_info_changed(lambda *_: self._from_windows(self._refresh))
+            return
+        player = Player(session, app, Status.CLOSED, playback, timeline)
+
         def changed(*_) -> None:  # runs on a Windows thread
-            status = player.session.get_playback_info().playback_status
-            self._from_windows(self._update, player, status)
+            info = session.get_playback_info()
+            if info:
+                self._from_windows(self._update, player, info.playback_status)
+            else:
+                self._from_windows(self._refresh)
 
         self._players.append(player)
         player.session.add_playback_info_changed(changed)
@@ -280,7 +306,7 @@ class WindowsController:
         player.session.add_media_properties_changed(
             lambda *_: self._from_windows(self._read_title, player))
         self._read_title(player)
-        self._update(player, player.session.get_playback_info().playback_status)
+        self._update(player, playback.playback_status)
 
     def _read_title(self, player: Player) -> None:
         async def read() -> None:

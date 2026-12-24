@@ -359,3 +359,48 @@ async def test_seek_to():
     assert youtube.position == timedelta(seconds=150)
     await (await laze.seek_to(9999))
     assert youtube.position == timedelta(seconds=200)
+
+
+# --- Windows sometimes has no answer (None) for a moment
+
+@pytest.mark.parametrize("name", ["get_playback_info", "get_timeline_properties"])
+@pytest.mark.parametrize("answers", range(8))
+async def test_state_survives_no_answer_at_any_point(name, answers):
+    youtube = FakeSession("Brave", Status.PAUSED)
+    laze = control(FakeManager(youtube))
+    await asyncio.sleep(0)
+    before = laze.state()
+    real, left = getattr(youtube, name), iter(range(answers))
+    setattr(youtube, name, lambda: None if next(left, None) is None else real())
+    assert laze.state() == before
+
+
+async def test_play_pause_is_confirmed_despite_no_answer():
+    youtube = FakeSession("Brave")
+    laze = control(FakeManager(youtube))
+    real, calls = youtube.get_playback_info, iter(range(1000))
+    youtube.get_playback_info = lambda: real() if next(calls) % 2 else None
+    await (await laze.play_pause())
+    assert youtube.status == Status.PAUSED
+
+
+async def test_a_player_with_no_answer_yet_is_picked_up_once_it_answers():
+    youtube = FakeSession("Brave")
+    real, youtube.get_playback_info = youtube.get_playback_info, lambda: None
+    laze = control(FakeManager(youtube))
+    seen = []
+    laze.on_change = lambda: seen.append(laze.state()["title"])
+    assert laze.state()["title"] is None
+    youtube.get_playback_info = real
+    await youtube.set(Status.PLAYING)
+    assert seen and seen[-1] is not None
+
+
+async def test_a_player_that_closes_without_an_answer_is_dropped():
+    youtube = FakeSession("Brave")
+    manager = FakeManager(youtube)
+    laze = control(manager)
+    youtube.get_playback_info = lambda: None
+    manager.sessions.clear()
+    manager.current = None
+    assert laze.state()["title"] is None
