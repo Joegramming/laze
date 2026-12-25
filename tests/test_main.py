@@ -35,7 +35,10 @@ def test_start_copies_the_old_list_and_logs_to_the_new_folder(tmp_path, monkeypa
 
     monkeypatch.setattr(main.ctypes, "WinDLL", lambda *_, **__: Lock)
     monkeypatch.delitem(main.sys.modules, "agent.main")
+    exits = []
+    monkeypatch.setattr(main.os, "_exit", exits.append)
     runpy.run_module("agent.main", run_name="__main__")  # as agent.start does
+    assert exits == [0]  # at once: Python's own clean-up can crash
 
     folder = tmp_path / "Local" / "Laze"
     assert Pairing(folder / "devices.json").verify(token)

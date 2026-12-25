@@ -181,4 +181,12 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    code = 1
+    try:
+        main()
+        code = 0
+    finally:
+        # Skip Python's own clean-up: winrt can crash in it while a player is changing,
+        # and a crashed Laze.exe stays open long enough to block the uninstaller.
+        logging.shutdown()
+        os._exit(code)
