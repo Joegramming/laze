@@ -12,6 +12,9 @@ if errorlevel 1 (
   .venv\Scripts\python -m pip install -q --disable-pip-version-check -r requirements.txt || goto failed
   copy /y requirements.txt .venv\ready >nul
 )
+rem Release zips have the page built already. Vite deletes this file when it builds.
+fc /b agent\__init__.py web\dist\prebuilt >nul 2>&1
+if not errorlevel 1 goto start
 fc /b web\package-lock.json web\node_modules\ready >nul 2>&1
 if errorlevel 1 (
   echo Installing page packages...
@@ -19,6 +22,7 @@ if errorlevel 1 (
   copy /y web\package-lock.json web\node_modules\ready >nul
 )
 call npm --prefix web run build --silent || goto failed
+:start
 .venv\Scripts\python -m agent.start %* || goto failed
 exit /b 0
 

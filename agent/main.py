@@ -14,6 +14,7 @@ from aiohttp import web
 
 from agent import __version__
 from agent.controllers.windows import WindowsController
+from agent.network import home_ip
 from agent.pairing import Pairing, copy_old_list
 from agent.server import LOOPBACK, PORT, create_app
 from agent.tray import Tray
@@ -41,13 +42,14 @@ def show_error(text: str) -> None:
 
 
 def lan_ip() -> str:
-    """The laptop's own address on the network it uses by default."""
+    """The laptop's own address on its Wi-Fi or Ethernet, or else on the network it uses by default."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", PORT))  # UDP: picks a route, sends nothing
             ip = s.getsockname()[0]
     except OSError:
         sys.exit("The laptop isn't connected to a network. Connect to Wi-Fi, then start Laze again.")
+    ip = home_ip() or ip  # with a VPN on, the default network is the VPN, which the phone can't reach
     if not ip_address(ip).is_private:
         sys.exit(f"{ip} is a public internet address, so Laze won't open there.")
     return ip

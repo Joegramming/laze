@@ -26,6 +26,7 @@ class FakeIcon:
     def __init__(self, name, image, title, menu):
         FakeIcon.made = self
         self.title, self.menu, self.done, self.visible = title, menu, threading.Event(), False
+        self.notices, self.menu_updates = [], 0
 
     def run(self, setup):
         threading.Thread(target=setup, args=(self,)).start()
@@ -33,6 +34,12 @@ class FakeIcon:
 
     def stop(self):
         self.done.set()
+
+    def update_menu(self):
+        self.menu_updates += 1
+
+    def notify(self, message, title):
+        self.notices.append(title)
 
     def click(self, text):
         next(item for item in self.menu if item.text == text)(self)
@@ -58,6 +65,7 @@ def fakes(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DIST", tmp_path)
     monkeypatch.setattr(tray.pystray, "Icon", FakeIcon)
     monkeypatch.setattr(tray, "is_shown", lambda icon: icon.visible)
+    monkeypatch.setattr(tray, "newer_version", lambda: None)  # tests must not contact GitHub
     real_open = Tray._open
 
     def hidden(self, title):
@@ -247,6 +255,25 @@ async def test_open_logs(start, monkeypatch, tmp_path):
     assert opened == [tmp_path / "laze.log"]
 
 
+async def test_a_new_version_gives_one_notice_and_a_menu_item(start, monkeypatch):
+    opened, answers = [], [None, "1.10.0"]  # nothing new on the first day
+    monkeypatch.setattr(tray.os, "startfile", opened.append, raising=False)
+    monkeypatch.setattr(tray, "newer_version", lambda: answers.pop(0))
+    monkeypatch.setattr(tray, "UPDATE_DELAY_S", 0.3)
+    monkeypatch.setattr(tray, "UPDATE_EVERY_S", 0.01)
+    _, t = await start()
+    icon = FakeIcon.made
+    assert not [item for item in icon.menu if "Get Laze" in item.text]
+    async with asyncio.timeout(5):
+        while not icon.notices:
+            await asyncio.sleep(0.02)
+    await asyncio.sleep(0.1)
+    assert icon.notices == ["Laze 1.10.0 is available"] and icon.menu_updates == 1 and answers == []
+    icon.click("Get Laze 1.10.0")
+    await in_window(t, lambda: None)
+    assert opened == [tray.RELEASE_PAGE]
+
+
 # --- starting and stopping the whole of Laze
 
 @pytest.fixture
@@ -341,6 +368,19 @@ def test_connections_cut_off_at_once_do_not_stop_new_ones(run_laze):
     errors = run_laze()
     thread.join(5)
     assert result == {"answer": b"HTTP/1.1 200"} and errors == []
+
+
+def test_a_stuck_update_check_does_not_hold_up_quit(run_laze, monkeypatch):
+    checking, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(tray, "UPDATE_DELAY_S", 0)
+    monkeypatch.setattr(tray, "newer_version", lambda: (checking.set(), release.wait(20), "9.0.0")[2])
+    threading.Thread(target=lambda: (checking.wait(5), FakeIcon.made.click("Quit"))).start()
+    began = time.monotonic()
+    try:
+        assert run_laze() == [] and checking.is_set()
+        assert time.monotonic() - began < 8
+    finally:
+        release.set()
 
 
 def test_quit_works_while_a_question_is_open(run_laze, monkeypatch):
