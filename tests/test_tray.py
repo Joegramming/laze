@@ -396,6 +396,38 @@ def test_a_crowd_from_one_address_is_limited_and_silent_ones_are_closed(run_laze
     assert errors == []
 
 
+def test_connections_lost_while_closing_free_their_place(run_laze, monkeypatch):
+    def already_gone(*_):
+        raise ConnectionResetError
+
+    monkeypatch.setattr(socket.socket, "shutdown", already_gone)
+    replies = []
+
+    def phone():
+        try:
+            for _ in range(main.MAX_PER_ADDRESS + 5):
+                for _ in range(100):
+                    with suppress(ConnectionRefusedError, TimeoutError):  # Laze is still starting
+                        s = socket.create_connection((HOST, run_laze.port), 1)
+                        break
+                    time.sleep(0.05)
+                with s:
+                    s.settimeout(3)
+                    s.sendall(b"GET / HTTP/1.1\r\nHost: laze\r\nConnection: close\r\n\r\n")
+                    replies.append(s.recv(12))
+        except OSError as exc:
+            replies.append(exc)
+        finally:
+            FakeIcon.made.click("Quit")
+
+    thread = threading.Thread(target=phone)
+    thread.start()
+    errors = run_laze()
+    thread.join(10)
+    assert replies == [b"HTTP/1.1 200"] * (main.MAX_PER_ADDRESS + 5)
+    assert errors == []
+
+
 def test_connections_cut_off_at_once_do_not_stop_new_ones(run_laze):
     address, result = (HOST, run_laze.port), {}
 

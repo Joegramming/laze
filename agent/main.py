@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import sys
+from contextlib import suppress
 from ipaddress import ip_address
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -65,6 +66,14 @@ def claim_only_copy() -> int | None:
     return mutex
 
 
+class Connection(socket.socket):
+    """If the other side is already gone, shutdown fails, and asyncio would then never close the connection."""
+
+    def shutdown(self, how: int) -> None:
+        with suppress(ConnectionError):
+            super().shutdown(how)
+
+
 class KeepListening(asyncio.IocpProactor):
     """Keep accepting connections, but only so many at a time from each address.
 
@@ -75,6 +84,11 @@ class KeepListening(asyncio.IocpProactor):
     def __init__(self) -> None:
         super().__init__()
         self._from: dict[str, list[socket.socket]] = {}
+
+    def _get_accept_socket(self, family: int) -> socket.socket:  # asyncio's own, but with our class
+        connection = Connection(family)
+        connection.settimeout(0)
+        return connection
 
     def accept(self, listener: socket.socket) -> asyncio.Task:
         return asyncio.get_running_loop().create_task(self._accept(listener))
