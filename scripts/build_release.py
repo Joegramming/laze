@@ -47,7 +47,13 @@ def main() -> None:
         # laze.cmd skips Node.js while this matches agent/__init__.py, so a page never runs with another version.
         release.writestr(f"{folder}/web/dist/prebuilt", release.read(f"{folder}/agent/__init__.py"))
     run(f'"{sys.executable}" -m PyInstaller --noconfirm --log-level WARN laze.spec')
-    run(f'"{compiler}" /Qp /DVersion={__version__} installer.iss')
+    for tries_left in (4, 3, 2, 1, 0):
+        try:
+            run(f'"{compiler}" /Qp /DVersion={__version__} installer.iss')
+            break
+        except subprocess.CalledProcessError:  # often antivirus still reading the new file
+            if not tries_left:
+                raise
     for file in (target.with_name(f"{folder}-setup.exe"), target):
         print(file, "SHA-256", hashlib.sha256(file.read_bytes()).hexdigest())
 
