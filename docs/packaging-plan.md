@@ -1,9 +1,8 @@
 # Packaging plan: Laze as an .exe
 
 Written for 1.3.0, updated for 1.4.0. On Dec 26, 2026, installing, pairing,
-updating and uninstalling worked on the build laptop. Text marked `<!-- UNTESTED -->` in
-the user guide and the 1.4.0 release notes still needs checking; remove each mark once
-it's confirmed.
+updating and uninstalling worked on the build laptop. So did moving from the zip,
+repairing the firewall rule, and getting past the warning on a downloaded file.
 
 ## Decision
 
@@ -105,6 +104,5 @@ the matching source is offered in the same way. So:
 
 ## Next steps
 
-1. Test moving from the zip, and the warning on a downloaded setup file.
-2. Try it on a PC that never had Python.
-3. Later: build it on GitHub Actions, then apply to SignPath.
+1. Try it on a PC that never had Python.
+2. Later: build it on GitHub Actions, then apply to SignPath.

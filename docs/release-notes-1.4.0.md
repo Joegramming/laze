@@ -4,7 +4,6 @@ Laze lets your phone control what's playing on your Windows laptop, over Wi-Fi.
 
 ## Start
 
-<!-- UNTESTED: what Windows shows for a downloaded setup file -->
 1. Open the setup file. If "Windows protected your PC" appears, choose **More info**, then **Run anyway**. Then choose **Yes** when Windows asks for permission.
 2. Leave **Start Laze** ticked, and finish.
 3. Scan the QR code with your phone, and open the link.
@@ -12,7 +11,6 @@ Laze lets your phone control what's playing on your Windows laptop, over Wi-Fi.
 
 **Use Laze only on Wi-Fi you trust, because its traffic isn't encrypted.** The installer lets every device on your Wi-Fi reach Laze, and [pairing is the only lock](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#staying-safe).
 
-<!-- UNTESTED: moving from the zip to the installer -->
 The [user guide](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md) has every step, including [moving from the zip](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#move-from-the-zip).
 
 ## New
@@ -21,11 +19,13 @@ The [user guide](https://github.com/Joegramming/laze/blob/main/docs/user-guide.m
 - Closing the pairing window cancels its QR code.
 - One device can't use up all of Laze's connections and keep your phone out.
 - Fixed: Laze could crash just after you quit it.
+- Zip only: `laze.cmd` now tells you if you forgot to extract the zip first.
 
 ## Known issues
 
 - Laze isn't signed, so Windows may warn you. Smart App Control, on some PCs, may block it with no way to allow it.
 - It has been tested with Android phones only.
+- Not yet tested on a PC that never had Python.
 - It doesn't start with Windows.
 - With media in two tabs of one browser, it can control only one.
 

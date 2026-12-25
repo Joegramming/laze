@@ -24,7 +24,8 @@ You need a laptop with Windows 11, and a phone on the same Wi-Fi. Laze has been 
 with Android phones only. Guest Wi-Fi often stops phones and laptops from reaching
 each other.
 
-<!-- UNTESTED: on a PC that never had Python -->
+Not yet tested on a PC that never had Python. If Laze doesn't start on yours, please
+[tell us](https://github.com/Joegramming/laze/issues).
 
 1. Open the [latest release](https://github.com/Joegramming/laze/releases/latest).
 2. Download the file that ends in `setup.exe`, like `laze-1.4.0-setup.exe`.
@@ -37,9 +38,7 @@ A small moon appears near the clock. It may be hidden behind the **^** arrow.
 
 ### If Windows warns you
 
-<!-- UNTESTED: what Windows shows for a downloaded setup file -->
-
-Windows may say **"Windows protected your PC"**. It shows this for
+Windows will probably say **"Windows protected your PC"**. It shows this for
 apps that don't carry a checked maker's name, and Laze doesn't have one yet.
 
 If you downloaded Laze from the link above, choose **More info**, then **Run anyway**.
@@ -86,8 +85,6 @@ Your phones stay paired.
 
 ## Move from the zip
 
-<!-- UNTESTED: moving from the zip to the installer -->
-
 Follow these steps if you used to start Laze with `laze.cmd`.
 
 1. Right-click the moon and choose **Quit**.
@@ -115,8 +112,6 @@ router's settings.
 **You use a VPN on the laptop.** Some VPNs block other devices on your Wi-Fi. Turn on the
 VPN's "allow local network" setting, or turn the VPN off. Then quit Laze and start it
 again.
-
-<!-- UNTESTED: running the setup again to repair the rule -->
 
 **The firewall may be blocking Laze.**
 

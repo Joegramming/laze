@@ -67,12 +67,15 @@ should use the setup file instead.
 2. Download the zip named after the version, like `laze-1.4.0.zip`, from the
    [latest release](https://github.com/Joegramming/laze/releases/latest). Don't use
    **Source code (zip)**: it needs Node.js.
-3. Extract it to a folder you'll keep, open the folder named after the version inside it,
-   and double-click `laze.cmd`. If Python isn't found, install it again and let it add
-   Python to PATH.
+3. Right-click the zip, choose **Extract All**, and pick a folder you'll keep. Don't skip
+   this: Windows can show the zip as a normal folder, but Laze can't start from inside it.
+4. Open the extracted folder, then the folder named after the version inside it, and
+   double-click `laze.cmd`. If Python isn't found, install it again and let it add Python
+   to PATH.
 
-**To update,** quit Laze and extract the new zip. Copy everything in the folder named
-after the version into your old Laze folder, replacing the files. Your phones stay paired.
+**To update,** quit Laze and extract the new zip the same way. Copy everything in the
+folder named after the version into your old Laze folder, replacing the files. Your phones
+stay paired.
 
 **To uninstall,** quit Laze, remove the firewall rule, then delete the Laze folder and
 `%LOCALAPPDATA%\Laze`.
@@ -185,6 +188,7 @@ or airport.
   Windows.
 - It doesn't start by itself when you sign in to Windows.
 - It has been tested with Android phones only.
+- The installed app has not yet been tested on a PC that never had Python.
 
 ## License
 
