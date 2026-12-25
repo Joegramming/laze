@@ -55,6 +55,10 @@ way to allow it. Don't turn it off for Laze.
    2 minutes. If it runs out, choose **New QR**.
 3. When the buttons appear, bookmark the page or add it to your home screen.
 
+Your browser may show **"Not secure"** or a warning icon next to the address. That's
+expected, because Laze's traffic isn't encrypted. [Staying safe](#staying-safe) explains
+what that means.
+
 To pair another phone, right-click the moon and choose **Pair a phone**.
 
 ## Use it

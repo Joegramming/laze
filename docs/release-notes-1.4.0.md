@@ -1,36 +1,31 @@
-Laze lets your phone control what's playing on your Windows laptop, over Wi-Fi. This
-version has an installer, so you no longer need Python or a firewall command.
+Laze lets your phone control what's playing on your Windows laptop, over Wi-Fi.
 
-**Download `laze-1.4.0-setup.exe`** below. The zip is for people who want to run Laze
-with their own Python.
+**Download `laze-1.4.0-setup.exe`** below. For Windows 11. Your phone and laptop must be on the same Wi-Fi. (The zip is for people who want to run Laze with their own Python.)
 
 ## Start
 
-1. Open the setup file, and leave **Start Laze** ticked.
-2. Scan the QR code with your phone, and open the link.
-3. Bookmark the page that opens.
+<!-- UNTESTED: what Windows shows for a downloaded setup file -->
+1. Open the setup file. If "Windows protected your PC" appears, choose **More info**, then **Run anyway**. Then choose **Yes** when Windows asks for permission.
+2. Leave **Start Laze** ticked, and finish.
+3. Scan the QR code with your phone, and open the link.
+4. Bookmark the page that opens.
+
+**Use Laze only on Wi-Fi you trust, because its traffic isn't encrypted.** The installer lets every device on your Wi-Fi reach Laze, and [pairing is the only lock](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#staying-safe).
 
 <!-- UNTESTED: moving from the zip to the installer -->
-The [user guide](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md) has
-every step, including
-[moving from the zip](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#move-from-the-zip).
-
-**Use Laze only on Wi-Fi you trust, because its traffic isn't encrypted.** The installer
-lets every device on your Wi-Fi reach Laze, and
-[pairing is the only lock](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#staying-safe).
+The [user guide](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md) has every step, including [moving from the zip](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#move-from-the-zip).
 
 ## New
 
-- An installer, with a Start menu entry and an uninstaller.
+- An installer: you no longer need Python or a firewall command. It adds Laze to the Start menu, and you can uninstall it like any app.
 - Closing the pairing window cancels its QR code.
 - One device can't use up all of Laze's connections and keep your phone out.
 - Fixed: Laze could crash just after you quit it.
 
 ## Known issues
 
-<!-- UNTESTED: what Windows shows for a downloaded setup file -->
-- Laze isn't signed, so Windows may warn you, and Smart App Control may block it.
-- It needs Windows 11, and has been tested with Android phones only.
+- Laze isn't signed, so Windows may warn you. Smart App Control, on some PCs, may block it with no way to allow it.
+- It has been tested with Android phones only.
 - It doesn't start with Windows.
 - With media in two tabs of one browser, it can control only one.
 
