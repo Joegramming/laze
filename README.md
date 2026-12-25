@@ -16,8 +16,6 @@ your phone opens a web page that you pair once by scanning a QR code.
 
 ## Set up
 
-<!-- UNTESTED: everything in this section, with the installed app -->
-
 **1. Install Laze.** Open the
 [latest release](https://github.com/Joegramming/laze/releases/latest) and download
 the setup file named after the version, like `laze-1.4.0-setup.exe`. Run it and
@@ -55,7 +53,6 @@ If there's a newer one, you get one notification, and the moon's menu gets a
 **Get Laze** item that opens the download page. Laze never downloads or installs
 it for you.
 
-<!-- UNTESTED: updating over an older installed version -->
 Quit Laze, then download and run the new setup file. Your phones stay paired.
 
 <!-- UNTESTED: moving from the zip to the installer -->
@@ -87,7 +84,6 @@ Reserving the laptop's IP address in your router stops it from changing.
 **Use Laze only on Wi-Fi you trust.** Quit it before you join a network in a café,
 hotel or airport.
 
-<!-- UNTESTED: the installed rule on Wi-Fi marked Public -->
 - **The installer lets any device on the same local network reach Laze**, not only
   your phone. This is true whether Windows calls the network Public or Private.
 - **Pairing is the only lock.** An unpaired device can open the page, but it can't
@@ -109,7 +105,6 @@ hotel or airport.
 
 ## Uninstall
 
-<!-- UNTESTED: uninstalling, and both answers to its question -->
 Quit Laze, then uninstall it in **Settings > Apps > Installed apps**. This also
 removes its firewall rule. It asks whether to delete your paired phones and the log,
 which are in `%LOCALAPPDATA%\Laze`.

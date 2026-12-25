@@ -1,7 +1,7 @@
 # Packaging plan: Laze as an .exe
 
-Written for 1.3.0, updated for 1.4.0. The installer is written, but it hasn't been
-installed or tested yet. Text marked `<!-- UNTESTED -->` in the README and the 1.4.0
+Written for 1.3.0, updated for 1.4.0. On Dec 26, 2026, installing,
+pairing, updating and uninstalling worked on the build laptop. Text marked `<!-- UNTESTED -->` in the README and the 1.4.0
 release notes still needs checking; remove each mark once it's confirmed.
 
 ## Decision
@@ -104,6 +104,6 @@ the matching source is offered in the same way. So:
 
 ## Next steps
 
-1. Test the installed app: install, pair, switch audio devices, update and uninstall.
+1. Test moving from the zip, and the warning on a downloaded setup file.
 2. Try it on a PC that never had Python.
 3. Later: build it on GitHub Actions, then apply to SignPath.

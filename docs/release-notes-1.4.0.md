@@ -1,11 +1,10 @@
 Laze now has an installer: you no longer need Python or a firewall command.
 
-<!-- UNTESTED: install, update, move from the zip, and uninstall -->
-
 **To install:** download **laze-1.4.0-setup.exe** below, then follow the
 [setup steps](https://github.com/Joegramming/laze#set-up). You need Windows 11.
 Tested with Android phones only.
 
+<!-- UNTESTED: moving from the zip to the installer -->
 **To move from the zip:** quit Laze, remove its firewall rule in PowerShell as
 administrator, then run the setup file. Your phones stay paired.
 
@@ -22,6 +21,10 @@ Prefer the zip? **laze-1.4.0.zip** still works as before, and needs Python.
 - Closing the pairing window cancels its QR code.
 - Each device can hold at most 20 connections open, so a stranger's can't keep your
   phone out.
+
+## Fixed
+
+- Laze could crash just after you quit it. Nothing was lost.
 
 ## Good to know
 
