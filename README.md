@@ -46,7 +46,7 @@ Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 
 **2. Start Laze.** Open the
 [latest release](https://github.com/Joegramming/laze/releases/latest) and download
-the zip named after the version, like `laze-1.3.0.zip`. Don't use **Source code
+the zip named after the version, like `laze-1.3.1.zip`. Don't use **Source code
 (zip)**: it needs extra tools. Extract the zip to a folder you'll keep, open the
 folder named after the version inside it, and double-click `laze.cmd`. The first
 start needs internet and takes longer while it installs its packages. Its window
