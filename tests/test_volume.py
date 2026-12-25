@@ -1,4 +1,5 @@
 import asyncio
+import ctypes
 from types import SimpleNamespace
 
 import pytest
@@ -88,6 +89,61 @@ async def test_follows_a_switch_to_headphones(laptop, devices, speakers):
     laptop.set_level(10)
     assert (speakers.level, headphones.level) == (0.3, 0.1)
     assert speakers.listener is None and headphones.listener
+
+
+@pytest.mark.parametrize("error", [ctypes.ArgumentError(), COMError(0, "removed", None)])
+async def test_a_failed_unregister_does_not_stop_the_switch(laptop, devices, speakers, error):
+    def fail(_):
+        raise error
+
+    speakers.UnregisterControlChangeNotify = fail
+    old_listener = speakers.listener
+    devices.current = headphones = FakeSpeakers(20)
+    laptop._use_default_device()
+    laptop.set_level(10)
+    assert (speakers.level, headphones.level) == (0.3, 0.1)
+    assert headphones.listener and headphones.listener is not old_listener
+
+
+def remove(speakers):
+    """Make every call fail, like a device Windows has removed."""
+    def fail(*_):
+        raise COMError(0, "The device has been removed", None)
+
+    for name in ("GetMasterVolumeLevelScalar", "SetMasterVolumeLevelScalar", "GetMute", "SetMute",
+                 "UnregisterControlChangeNotify"):
+        setattr(speakers, name, fail)
+
+
+@pytest.mark.parametrize("action, value, expected", [
+    ("set_level", 10, (10, False)), ("step", 5, (25, False)), ("set_muted", True, (20, True))])
+async def test_an_action_on_a_removed_device_retries_on_the_new_one(
+        laptop, devices, speakers, action, value, expected):
+    seen = []
+    laptop.on_change = lambda: seen.append(True)
+    remove(speakers)
+    devices.current = FakeSpeakers(20)
+    getattr(laptop, action)(value)
+    assert laptop.state() == expected
+    assert seen  # the phone hears about the new device
+
+
+@pytest.mark.parametrize("action", ["set_level", "step", "set_muted"])
+async def test_an_action_retries_only_once(laptop, devices, speakers, action):
+    remove(speakers)
+    picks = []
+    laptop.on_change = lambda: picks.append(True)
+    with pytest.raises(ActionFailed, match="Couldn't reach your laptop's speakers"):
+        getattr(laptop, action)(5)
+    assert len(picks) == 1
+
+
+async def test_reading_a_removed_device_moves_to_the_new_one(laptop, devices, speakers):
+    remove(speakers)
+    laptop.on_change = lambda: pytest.fail("announcing from state() would loop")
+    assert laptop.state() == (None, False)
+    devices.current = FakeSpeakers(20)
+    assert laptop.state() == (20, False)
 
 
 async def test_no_speakers(laptop, devices):
