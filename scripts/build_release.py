@@ -1,7 +1,11 @@
-"""Build dist/laze-<version>.zip, with the phone page already built, so users don't need Node.js.
+"""Build the installer, dist/laze-<version>-setup.exe, and the zip, dist/laze-<version>.zip.
 
+Both have the phone page already built, so users don't need Node.js.
+Needs requirements-build.txt and Inno Setup 7.
 Run from anywhere: .venv\\Scripts\\python scripts\\build_release.py
 """
+import hashlib
+import os
 import subprocess
 import sys
 import zipfile
@@ -16,9 +20,18 @@ def run(command: str) -> str:
     return subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, shell=True).stdout
 
 
+def inno_setup() -> Path:
+    for folder in (os.environ["LOCALAPPDATA"] + "\\Programs", os.environ["ProgramFiles"]):
+        compiler = Path(folder, "Inno Setup 7", "ISCC.exe")
+        if compiler.exists():
+            return compiler
+    sys.exit("Install Inno Setup 7 first: winget install JRSoftware.InnoSetup.7")
+
+
 def main() -> None:
+    compiler = inno_setup()
     if run("git status --porcelain"):
-        sys.exit("Commit your changes first: the zip must match a commit.")
+        sys.exit("Commit your changes first: the release must match a commit.")
     run("npm --prefix web ci")
     run("npm --prefix web run build")
     folder = f"laze-{__version__}"
@@ -33,7 +46,10 @@ def main() -> None:
                 release.write(file, f"{folder}/{file.relative_to(ROOT).as_posix()}")
         # laze.cmd skips Node.js while this matches agent/__init__.py, so a page never runs with another version.
         release.writestr(f"{folder}/web/dist/prebuilt", release.read(f"{folder}/agent/__init__.py"))
-    print(target)
+    run(f'"{sys.executable}" -m PyInstaller --noconfirm --log-level WARN laze.spec')
+    run(f'"{compiler}" /Qp /DVersion={__version__} installer.iss')
+    for file in (target.with_name(f"{folder}-setup.exe"), target):
+        print(file, "SHA-256", hashlib.sha256(file.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":
