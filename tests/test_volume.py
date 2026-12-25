@@ -146,6 +146,25 @@ async def test_reading_a_removed_device_moves_to_the_new_one(laptop, devices, sp
     assert laptop.state() == (20, False)
 
 
+@pytest.mark.parametrize("trigger", ["state", "_use_default_device"])
+async def test_a_device_that_always_fails_does_not_loop(laptop, devices, speakers, monkeypatch, trigger):
+    remove(speakers)  # still the default device, so every pick finds it again
+    picks = []
+    get_speakers = volume.AudioUtilities.GetSpeakers
+
+    def count():
+        picks.append(True)
+        assert len(picks) < 10, "looping"
+        return get_speakers()
+
+    monkeypatch.setattr(volume.AudioUtilities, "GetSpeakers", count)
+    laptop.on_change = laptop.state  # as the server does: a change makes it read the state
+    getattr(laptop, trigger)()
+    for _ in range(20):  # let anything queued on the event loop run
+        await asyncio.sleep(0)
+    assert len(picks) <= 2
+
+
 async def test_no_speakers(laptop, devices):
     devices.current = None
     laptop._use_default_device()
