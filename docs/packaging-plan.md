@@ -1,8 +1,9 @@
 # Packaging plan: Laze as an .exe
 
-Written for 1.3.0, updated for 1.4.0. On Dec 26, 2026, installing,
-pairing, updating and uninstalling worked on the build laptop. Text marked `<!-- UNTESTED -->` in the README and the 1.4.0
-release notes still needs checking; remove each mark once it's confirmed.
+Written for 1.3.0, updated for 1.4.0. On Dec 26, 2026, installing, pairing,
+updating and uninstalling worked on the build laptop. Text marked `<!-- UNTESTED -->` in
+the user guide and the 1.4.0 release notes still needs checking; remove each mark once
+it's confirmed.
 
 ## Decision
 
@@ -69,7 +70,7 @@ expensive EV certificates no longer skip it.
 Smart App Control, a stricter check on some Windows 11 PCs, can block unsigned apps,
 and [Microsoft offers no way to allow just one](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003).
 
-Until then, the README says the warning is expected, and the release should list the
+Until then, the user guide says the warning is expected, and the release should list the
 file's SHA-256 checksum. Never tell people to turn SmartScreen or Smart App Control
 off.
 

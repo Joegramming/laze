@@ -1,39 +1,37 @@
-Laze now has an installer: you no longer need Python or a firewall command.
+Laze lets your phone control what's playing on your Windows laptop, over Wi-Fi. This
+version has an installer, so you no longer need Python or a firewall command.
 
-**To install:** download **laze-1.4.0-setup.exe** below, then follow the
-[setup steps](https://github.com/Joegramming/laze#set-up). You need Windows 11.
-Tested with Android phones only.
+**Download `laze-1.4.0-setup.exe`** below. The zip is for people who want to run Laze
+with their own Python.
+
+## Start
+
+1. Open the setup file, and leave **Start Laze** ticked.
+2. Scan the QR code with your phone, and open the link.
+3. Bookmark the page that opens.
 
 <!-- UNTESTED: moving from the zip to the installer -->
-**To move from the zip:** quit Laze, remove its firewall rule in PowerShell as
-administrator, then run the setup file. Your phones stay paired.
+The [user guide](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md) has
+every step, including
+[moving from the zip](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#move-from-the-zip).
 
-```powershell
-Remove-NetFirewallRule -DisplayName "Laze (phone only)"
-```
-
-Prefer the zip? **laze-1.4.0.zip** still works as before, and needs Python.
+**Use Laze only on Wi-Fi you trust, because its traffic isn't encrypted.** The installer
+lets every device on your Wi-Fi reach Laze, and
+[pairing is the only lock](https://github.com/Joegramming/laze/blob/main/docs/user-guide.md#staying-safe).
 
 ## New
 
-- The installer adds Laze to the Start menu, sets its firewall rule, and removes both
-  when you uninstall. It asks before deleting your paired phones.
+- An installer, with a Start menu entry and an uninstaller.
 - Closing the pairing window cancels its QR code.
-- Each device can hold at most 20 connections open, so a stranger's can't keep your
-  phone out.
+- One device can't use up all of Laze's connections and keep your phone out.
+- Fixed: Laze could crash just after you quit it.
 
-## Fixed
+## Known issues
 
-- Laze could crash just after you quit it. Nothing was lost.
-
-## Good to know
-
-- **The installer lets any device on the same local network reach Laze.** Pairing is
-  the only lock, and traffic is not encrypted, so use it only on Wi-Fi you trust. The
-  zip can let in only your phone's address. See
-  [Security](https://github.com/Joegramming/laze#security).
 <!-- UNTESTED: what Windows shows for a downloaded setup file -->
-- Laze isn't signed, so Windows may show "Windows protected your PC". Smart App
-  Control may block it.
+- Laze isn't signed, so Windows may warn you, and Smart App Control may block it.
+- It needs Windows 11, and has been tested with Android phones only.
+- It doesn't start with Windows.
+- With media in two tabs of one browser, it can control only one.
 
-The source for these files is **Source code (zip)** below.
+The matching source is **Source code (zip)** below.
