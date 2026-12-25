@@ -16,11 +16,12 @@ from agent import __version__
 from agent.controllers.windows import WindowsController
 from agent.network import home_ip
 from agent.pairing import Pairing, copy_old_list
-from agent.server import LOOPBACK, PORT, create_app
+from agent.server import LOOPBACK, PORT, REQUEST_LIMIT_S, create_app
 from agent.tray import Tray
 
 MUTEX = "Local\\Laze"
 ERROR_ALREADY_EXISTS = 183
+MAX_PER_ADDRESS = 20  # a phone's browser needs about 7
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.CreateMutexW.restype = ctypes.c_void_p
@@ -65,7 +66,15 @@ def claim_only_copy() -> int | None:
 
 
 class KeepListening(asyncio.IocpProactor):
-    """Without this, one connection cut off too early makes asyncio stop accepting any, for good."""
+    """Keep accepting connections, but only so many at a time from each address.
+
+    Without this, one connection cut off too early makes asyncio stop accepting any, for good.
+    The limit is per address, so a stranger can't use up the places and keep your phone out.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._from: dict[str, list[socket.socket]] = {}
 
     def accept(self, listener: socket.socket) -> asyncio.Task:
         return asyncio.get_running_loop().create_task(self._accept(listener))
@@ -74,9 +83,24 @@ class KeepListening(asyncio.IocpProactor):
         while True:
             waiting = super().accept(listener)  # outside the try: this fails if the listener itself is broken
             try:
-                return await waiting
+                connection, address = await waiting
             except OSError:
-                pass  # only that connection is lost
+                continue  # only that connection is lost
+            if self._has_room(connection, address[0]):
+                return connection, address
+            connection.close()
+
+    def _has_room(self, connection: socket.socket, ip: str) -> bool:
+        still_open = {}
+        for other, sockets in self._from.items():
+            if left := [s for s in sockets if s.fileno() != -1]:  # -1: closed
+                still_open[other] = left
+        self._from = still_open
+        mine = still_open.setdefault(ip, [])
+        if len(mine) >= MAX_PER_ADDRESS:
+            return False
+        mine.append(connection)
+        return True
 
 
 def main() -> None:
@@ -127,6 +151,7 @@ def run() -> None:
         # run_app calls print once it is listening, so a QR never appears too early.
         # It returns once it has stopped listening and closed every connection.
         web.run_app(app(), port=PORT, host=sorted({LOOPBACK, host}), shutdown_timeout=2,
+                    keepalive_timeout=REQUEST_LIMIT_S,  # also for a connection that never asks for anything
                     loop=asyncio.ProactorEventLoop(KeepListening()),
                     print=lambda *_: tray.append(Tray(running[0], host, folder / "laze.log")))
     except OSError as exc:

@@ -85,6 +85,11 @@ class Pairing:
         self._expires = self._clock() + CODE_LIFETIME_S
         return self._code
 
+    def cancel_code(self, code: str) -> None:
+        """Stop a code from working. A newer code is left alone."""
+        if self._code == code:
+            self._code = None
+
     def redeem(self, code: str) -> tuple[Phone, str] | None:
         """Swap a valid code for a new phone and its token, once."""
         if (self.damaged or self._code is None or self._clock() >= self._expires

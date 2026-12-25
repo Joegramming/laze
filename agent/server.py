@@ -6,6 +6,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 from aiohttp import WSCloseCode, WSMsgType, web
+from aiohttp.http import HttpProcessingError
 
 from agent.controllers import ActionFailed
 from agent.pairing import Pairing, Phone
@@ -14,6 +15,7 @@ from agent.protocol import InvalidMessage, parse_auth, parse_message, parse_pair
 PORT = 8765
 LOOPBACK = "127.0.0.1"
 AUTH_TIMEOUT_S = 5
+REQUEST_LIMIT_S = 5
 TOO_LATE_S = 2
 CLOSE_NOT_PAIRED = 4401  # the phone forgets its token
 CLOSE_NO_TOKEN = 4408
@@ -26,6 +28,15 @@ CONNECTED = web.AppKey("connected", dict[web.WebSocketResponse, Phone])
 CHANGED = web.AppKey("changed", set[asyncio.Event])  # one per connection
 
 log = logging.getLogger(__name__)
+
+
+def worth_logging(record: logging.LogRecord) -> bool:
+    """Not a request that was cut off or garbled: a stranger could send enough to push out the real history."""
+    return not (record.exc_info and isinstance(
+        record.exc_info[1], (ConnectionResetError, web.RequestPayloadError, HttpProcessingError)))
+
+
+logging.getLogger("aiohttp.server").addFilter(worth_logging)
 
 
 @web.middleware
@@ -50,9 +61,12 @@ async def index(request: web.Request) -> web.FileResponse:
 async def pair(request: web.Request) -> web.Response:
     check_origin(request)
     try:
-        code = parse_pair(await request.read())
+        async with asyncio.timeout(REQUEST_LIMIT_S):
+            code = parse_pair(await request.read())
     except InvalidMessage as exc:
         raise web.HTTPBadRequest(text=str(exc)) from None
+    except TimeoutError:
+        raise web.HTTPRequestTimeout from None
     result = request.app[PAIRING].redeem(code)
     if result is None:
         raise web.HTTPForbidden(text="code not valid")
