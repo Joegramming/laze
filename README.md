@@ -1,26 +1,90 @@
 # Laze
 
-Control the media on your Windows laptop from your phone, over Wi-Fi. Made for
-watching in bed: play/pause, skip, seek, volume, mute, and what's playing.
+> **Just want to use Laze?** Download it from the
+> [latest release](https://github.com/Joegramming/laze/releases/latest), and follow the
+> [user guide](docs/user-guide.md). This page is for developers.
 
-There is no phone app to install. Laze runs as a tray icon on the laptop, and
-your phone opens a web page that you pair once by scanning a QR code.
+Laze lets your phone control the media on your Windows laptop, over Wi-Fi: play/pause,
+skip, seek, volume, mute, and what's playing. It's made for watching in bed. The laptop
+runs a tray icon and a small web server, and the phone opens a page, so there's no phone
+app.
+
+**Use Laze only on Wi-Fi you trust, because its traffic isn't encrypted.** See
+[Security](#security).
 
 <img src="docs/phone.png" width="270" alt="The Laze page on a phone: title, time bar, volume and skip buttons above a large moon that plays and pauses">
 
-## What you need
+## How it works
 
-- Windows 11
-- [Python](https://www.python.org/downloads/) 3.11 or newer (tested with 3.14).
-  If its installer offers to add Python to PATH, say yes.
-- A phone on the same Wi-Fi (tested on Android only). Guest networks often stop
-  devices from reaching each other.
+1. `agent/`, in Python, runs on the laptop. It serves the page and a WebSocket on port
+   8765, with aiohttp.
+2. `web/`, in React, is the page. The build puts it in `web/dist`.
+3. To pair, the laptop shows a QR code with a one-time code. The page swaps the code for a
+   key, and keeps the key in the browser.
+4. The page sends that key as its first WebSocket message. Only then does the laptop send
+   what's playing or accept commands.
+5. Commands go to the player that Windows lists, through its media controls. If Windows
+   lists none, Laze presses the media key.
 
-## Set up
+| File | What it does |
+|---|---|
+| `agent/main.py` | Starts and stops Laze, and limits connections |
+| `agent/server.py` | The web server: page, pairing and WebSocket |
+| `agent/protocol.py` | The fixed list of actions, and checks on every message |
+| `agent/pairing.py` | Codes, keys and the list of paired phones |
+| `agent/network.py` | Finds the Wi-Fi or Ethernet address, even with a VPN on |
+| `agent/controllers/` | Windows' media controls and volume |
+| `agent/tray.py` | The tray icon and its windows |
+| `agent/update.py` | Looks for a newer version on GitHub |
+| `laze.spec`, `installer.iss` | Build `Laze.exe` and the setup file |
 
-**1. Let your phone through the Windows firewall.** Do this before the first
-start. If you cancel Windows' own prompt instead, it can add a block rule that
-overrides this one.
+The paired phones and the log are in `%LOCALAPPDATA%\Laze`. [design-v1.md](design-v1.md)
+is the original plan, and [docs/packaging-plan.md](docs/packaging-plan.md) explains the
+installer.
+
+## Run from source
+
+You need Windows 11, [Python](https://www.python.org/downloads/) 3.11 or newer (tested
+with 3.14) and [Node.js](https://nodejs.org/) 22.12 or newer.
+
+1. Add the [firewall rule](#firewall-rule), before the first start.
+2. Clone the repository, and double-click `laze.cmd`, or run `./laze.cmd` in Git Bash. The
+   first start needs internet and takes longer, while it installs the packages. Its window
+   then closes, and a moon icon appears near the clock, or behind the **^** arrow.
+3. Pair your phone as in the [user guide](docs/user-guide.md#pair-your-phone).
+
+`laze.cmd --local` lets only the laptop itself connect, and needs no firewall rule. Only
+one copy of Laze runs at a time, including an installed one.
+
+<a id="set-up"></a>
+
+## Run from the zip
+
+The zip has the page already built, so it needs Python but not Node.js. Most people
+should use the setup file instead.
+
+1. Add the [firewall rule](#firewall-rule), before the first start.
+2. Download the zip named after the version, like `laze-1.4.0.zip`, from the
+   [latest release](https://github.com/Joegramming/laze/releases/latest). Don't use
+   **Source code (zip)**: it needs Node.js.
+3. Right-click the zip, choose **Extract All**, and pick a folder you'll keep. Don't skip
+   this: Windows can show the zip as a normal folder, but Laze can't start from inside it.
+4. Open the extracted folder, then the folder named after the version inside it, and
+   double-click `laze.cmd`. If Python isn't found, install it again and let it add Python
+   to PATH.
+
+**To update,** quit Laze and extract the new zip the same way. Copy everything in the
+folder named after the version into your old Laze folder, replacing the files. Your phones
+stay paired.
+
+**To uninstall,** quit Laze, remove the firewall rule, then delete the Laze folder and
+`%LOCALAPPDATA%\Laze`.
+
+## Firewall rule
+
+The installer adds its own rule. From source or the zip, you add one for Python. Do this
+before the first start: if you cancel Windows' own prompt instead, it can add a block
+rule that overrides this one.
 
 Find your phone's IP address in its Wi-Fi settings. It looks like `10.0.0.7`.
 Then open PowerShell and find your Python:
@@ -36,102 +100,39 @@ this command with your own values in place of `PHONE_IP` and `PYTHON_PATH`:
 New-NetFirewallRule -DisplayName "Laze (phone only)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8765 -RemoteAddress PHONE_IP -Program "PYTHON_PATH"
 ```
 
-This lets only your phone reach Laze. For more phones, separate their addresses
-with commas. You don't need to change your Wi-Fi from Public to Private. To
+This lets only your phone reach Laze, on port 8765. For more phones, separate their
+addresses with commas. You don't need to change your Wi-Fi from Public to Private. To
 remove the rule:
 
 ```powershell
 Remove-NetFirewallRule -DisplayName "Laze (phone only)"
 ```
 
-**2. Start Laze.** Open the
-[latest release](https://github.com/Joegramming/laze/releases/latest) and download
-the zip named after the version, like `laze-1.3.1.zip`. Don't use **Source code
-(zip)**: it needs extra tools. Extract the zip to a folder you'll keep, open the
-folder named after the version inside it, and double-click `laze.cmd`. The first
-start needs internet and takes longer while it installs its packages. Its window
-then closes, and a moon icon appears near the clock, or behind the **^** arrow.
+<a id="if-it-doesnt-work"></a>
 
-**3. Pair your phone.** Scan the QR code that opens. It works once, for 2 minutes.
-When the buttons appear, bookmark the page or add it to your home screen.
+**If your phone gets a new IP address,** update the rule with every phone's address, in
+PowerShell as administrator. Reserving the phone's and laptop's addresses in your router
+stops them from changing.
 
-## Everyday use
+```powershell
+Set-NetFirewallRule -DisplayName "Laze (phone only)" -RemoteAddress NEW_PHONE_IP
+```
 
-Double-click `laze.cmd` to start Laze, then open your bookmark. You don't need to
-pair again.
+**If Windows blocks Python,** this lists any block rules for it, in PowerShell as
+administrator:
 
-Right-click the moon to pair or remove a phone, open the log, or quit.
+```powershell
+Get-NetFirewallApplicationFilter -Program "PYTHON_PATH" | Get-NetFirewallRule | Where-Object Action -eq Block
+```
 
-## Updating
+If it lists any, delete them under Inbound Rules in **Windows Defender Firewall with
+Advanced Security**.
 
-Laze asks GitHub for the latest version shortly after it starts, then once a day.
-If there's a newer one, you get one notification, and the moon's menu gets a
-**Get Laze** item that opens the download page. Laze never downloads or installs
-it for you.
+For VPNs and other problems, see the [user guide](docs/user-guide.md#fix-a-problem).
 
-Quit Laze and download the new zip from the
-[latest release](https://github.com/Joegramming/laze/releases/latest), as in step 2.
-Extract it, open the folder named after the version, and copy everything there into
-your old Laze folder, replacing the files. Then start `laze.cmd` again. Your phones stay
-paired.
+## Test
 
-## If it doesn't work
-
-- **The page doesn't open on your phone.** Check that the moon icon is there and
-  both devices are on the same Wi-Fi. Then check for the problems below.
-- **You use a VPN on the laptop.** Laze uses your Wi-Fi or Ethernet address even
-  when a VPN is on, but some VPNs also block other devices on your network. If the
-  page doesn't open, turn on the VPN's "allow local network" setting (its name
-  varies), or turn the VPN off. If you changed the VPN while Laze was running,
-  quit Laze and start it again.
-- **The phone has a new IP address.** Update the rule with every phone's address,
-  in PowerShell as administrator:
-
-  ```powershell
-  Set-NetFirewallRule -DisplayName "Laze (phone only)" -RemoteAddress NEW_PHONE_IP
-  ```
-
-- **Windows is blocking Python.** This lists any block rules for it, in
-  PowerShell as administrator:
-
-  ```powershell
-  Get-NetFirewallApplicationFilter -Program "PYTHON_PATH" | Get-NetFirewallRule | Where-Object Action -eq Block
-  ```
-
-  If it lists any, delete them under Inbound Rules in **Windows Defender Firewall
-  with Advanced Security**.
-- **The laptop has a new IP address.** Quit Laze and start it again. Then choose
-  **Pair a phone** and make a new bookmark.
-
-Reserving both IP addresses in your router stops them from changing.
-
-## Security
-
-- Only paired phones can control the laptop, and only with a fixed list of
-  media actions.
-- Phones can be paired or removed only from the laptop itself.
-- Once running, Laze contacts only GitHub, to check for a new version. GitHub sees
-  your internet address, as with any website, but nothing about your phones or
-  media.
-- **Traffic is not encrypted.** Someone able to capture traffic on your Wi-Fi
-  could see what's playing, copy your phone's key and control your media.
-  Removing the phone from the moon's menu makes its key useless.
-
-## Known limits
-
-- With media in two tabs of one browser, Laze can control only the one the
-  browser shows to Windows.
-- It doesn't start by itself when you sign in to Windows.
-
-## Uninstall
-
-Quit Laze, remove the firewall rule, then delete the Laze folder and
-`%LOCALAPPDATA%\Laze`, which holds the paired phones and the log.
-
-## Development
-
-Use a Git clone, not the release zip, and install [Node.js](https://nodejs.org/)
-22.12 or newer. Start Laze once first, so its packages are installed.
+Start Laze from source once first, so its packages are installed.
 
 ```powershell
 .venv\Scripts\python -m pytest
@@ -139,10 +140,55 @@ npm --prefix web test
 npm --prefix web run check
 ```
 
-`laze.cmd --local` lets only the laptop itself connect.
+## Build the release files
 
-`.venv\Scripts\python scripts\build_release.py` builds the release zip in `dist`,
-from the last commit.
+Install Inno Setup 7 (`winget install JRSoftware.InnoSetup.7`), commit your changes, then
+run:
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-build.txt
+.venv\Scripts\python scripts\build_release.py
+```
+
+This builds the setup file and the zip in `dist`, from the last commit, and prints their
+SHA-256 hashes. It stops if a bundled library has no license file.
+
+## Security
+
+**Use Laze only on Wi-Fi you trust.** Quit it before you join a network in a café, hotel
+or airport.
+
+- **Traffic is not encrypted.** Someone able to capture traffic on your Wi-Fi could see
+  what's playing, copy a phone's key and control your media. Removing the phone from the
+  moon's menu makes its key useless.
+- **The installer lets any device on the same local network reach Laze.** Its rule allows
+  only `C:\Program Files\Laze\Laze.exe`, on TCP port 8765, from the local subnet, on
+  Public, Private and Domain networks. The manual rule above lets in only your phone's
+  address.
+- **Pairing is the only lock.** An unpaired device can open the page, but it can't control
+  anything or see what's playing.
+- **Codes** are long and random, work once, and expire after 2 minutes. A new code, or
+  closing the window, cancels the old one.
+- **Keys** are sent as the first message, never in an address. The laptop stores only their
+  SHA-256 hashes. If the list of phones is damaged, every phone is refused.
+- **Paired phones** can use only the fixed list of media actions in `agent/protocol.py`.
+  Showing a pairing code and removing a phone happen only on the laptop, never over the
+  network.
+- **Connections** from other websites or public internet addresses are refused. One that
+  sends no key within 5 seconds is closed, and each device can hold at most 20.
+- **The installer** isn't signed. It needs admin rights, so that only admins can change the
+  folder its firewall rule trusts. Laze itself doesn't run as admin.
+- **Once running,** Laze contacts only GitHub, to check for a new version. GitHub sees your
+  internet address, as with any website, but nothing about your phones or media. Laze never
+  downloads or installs an update by itself.
+
+## Known limits
+
+- With media in two tabs of one browser, Laze can control only the one the browser shows to
+  Windows.
+- It doesn't start by itself when you sign in to Windows.
+- It has been tested with Android phones only.
+- The installed app has not yet been tested on a PC that never had Python.
 
 ## License
 

@@ -2,7 +2,8 @@
 
 > **This is the original plan, kept for history.** "Couch Remote" is Laze's old
 > name, and much of this changed while building it, including pairing, tokens
-> and the firewall setup. To use Laze, follow [README.md](README.md).
+> and the firewall setup. To use Laze, follow the
+> [user guide](docs/user-guide.md).
 
 Dec 15, 2026
 

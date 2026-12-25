@@ -42,6 +42,16 @@ def test_new_code_replaces_the_old_one(path):
     assert pairing.redeem(new)
 
 
+def test_a_cancelled_code_stops_working_but_a_newer_one_does_not(path):
+    pairing = Pairing(path)
+    old, new = pairing.new_code(), pairing.new_code()
+    pairing.cancel_code(old)
+    assert pairing.redeem(new)
+    code = pairing.new_code()
+    pairing.cancel_code(code)
+    assert pairing.redeem(code) is None
+
+
 def test_no_code_before_one_is_made(path):
     assert Pairing(path).redeem("") is None
 

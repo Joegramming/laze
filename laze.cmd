@@ -3,6 +3,11 @@ rem Double-click to start. From Git Bash: ./laze.cmd
 setlocal
 title Laze
 cd /d "%~dp0"
+rem Windows shows a zip as a folder. Opened in there, this file runs without the others.
+if not exist requirements.txt (
+  echo Extract the whole zip first, then open laze.cmd from the extracted folder.
+  goto failed
+)
 if not exist .venv\Scripts\python.exe (
   python -m venv .venv || goto failed
 )

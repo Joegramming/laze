@@ -283,6 +283,31 @@ async def test_oversized_or_malformed_pairing_request(client, pairing):
     assert (await request_pairing(client, ["x"])).status == 400
 
 
+@pytest.mark.parametrize("start", ["POST /api/pair", "GET /", "GET /ws"])
+@pytest.mark.parametrize("headers, body", [
+    ("Content-Length: 500", b"{"),
+    ("Transfer-Encoding: chunked", b"nonsense\r\n"),
+    ("Content-Encoding: deflate\r\nContent-Length: 8", b"nonsense"),
+])
+async def test_a_broken_request_does_not_fill_the_log(client, caplog, start, headers, body):
+    reader, writer = await asyncio.open_connection(client.host, client.port)
+    writer.write(f"{start} HTTP/1.1\r\nHost: x\r\nOrigin: {ORIGIN}\r\n{headers}\r\n\r\n".encode() + body)
+    await writer.drain()
+    await asyncio.sleep(0.1)
+    writer.close()
+    await asyncio.sleep(0.1)
+    assert not caplog.records
+    assert (await client.get("/")).status == 200
+
+
+async def test_a_pairing_request_that_never_ends_is_refused_in_time(client, monkeypatch):
+    monkeypatch.setattr(server, "REQUEST_LIMIT_S", 0.1)
+    reader, writer = await asyncio.open_connection(client.host, client.port)
+    writer.write(f"POST /api/pair HTTP/1.1\r\nHost: x\r\nOrigin: {ORIGIN}\r\nContent-Length: 500\r\n\r\n{{".encode())
+    assert (await asyncio.wait_for(reader.read(12), 2)) == b"HTTP/1.1 408"
+    writer.close()
+
+
 # --- removing a phone
 
 async def test_removed_phone_is_cut_off_and_others_stay(client, controller, pairing):

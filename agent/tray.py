@@ -236,8 +236,13 @@ class Tray:
         ttk.Label(code, text="Scan this with your phone's camera, or open the link:").pack()
         qr = ttk.Label(code, image=image)
         qr.image = image  # Tk shows a blank picture if Python drops it
-        # Drop it here: if the server's thread did, both threads could wait for each other.
-        qr.bind("<Destroy>", lambda _: setattr(qr, "image", None))
+
+        def gone(_) -> None:
+            # Drop it here: if the server's thread did, both threads could wait for each other.
+            qr.image = None
+            self._ask(self._cancel(link))
+
+        qr.bind("<Destroy>", gone)
         qr.pack(pady=10)
         entry = ttk.Entry(code, width=len(link), justify="center")
         entry.insert(0, link)
@@ -314,6 +319,9 @@ class Tray:
     async def _new_link(self) -> str:
         # After '#', so browsers never send the code as part of an address.
         return f"http://{self._host}:{PORT}/#code={self._app[PAIRING].new_code()}"
+
+    async def _cancel(self, link: str) -> None:
+        self._app[PAIRING].cancel_code(link.partition("#code=")[2])
 
     async def _set_aside(self) -> Path:
         return self._app[PAIRING].set_damaged_file_aside()

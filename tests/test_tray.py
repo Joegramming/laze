@@ -182,6 +182,13 @@ async def test_qr_expires_and_new_qr_replaces_it(start, monkeypatch):
     assert not [text for text in await texts(t) if "#code=" in text]
 
 
+async def test_closing_the_window_cancels_its_qr(start):
+    client, t = await start()
+    link = await wait_for_text(t, "#code=")
+    await in_window(t, lambda: t._window.destroy())
+    assert (await redeem(client, link)).status == 403
+
+
 async def test_no_window_at_startup_if_a_phone_is_paired(start, pairing):
     pairing.redeem(pairing.new_code())
     _, t = await start()
@@ -338,6 +345,87 @@ def test_quit_closes_connections_and_frees_the_port(run_laze):
     thread.join(5)
     assert result == {"code": WSCloseCode.GOING_AWAY} and errors == []
     assert time.monotonic() - began < 8
+
+
+def closed_by_laze(s):
+    s.settimeout(3)
+    try:
+        return s.recv(1) == b""
+    except ConnectionResetError:
+        return True
+    except TimeoutError:
+        return False
+
+
+def test_a_crowd_from_one_address_is_limited_and_silent_ones_are_closed(run_laze, monkeypatch):
+    monkeypatch.setattr(main, "REQUEST_LIMIT_S", 1)
+    result = {}
+
+    def ask(source):
+        with socket.create_connection((HOST, run_laze.port), 2, source_address=(source, 0)) as s:
+            s.sendall(b"GET / HTTP/1.1\r\nHost: laze\r\n\r\n")
+            return s.recv(12)
+
+    def stranger():
+        crowd = []
+        try:
+            for _ in range(100):
+                with suppress(OSError):
+                    crowd.append(socket.create_connection((HOST, run_laze.port), 1))
+                    break
+                time.sleep(0.05)
+            crowd += [socket.create_connection((HOST, run_laze.port), 1) for _ in range(main.MAX_PER_ADDRESS)]
+            crowd[1].sendall(b"GET / HTTP/1.1\r\nHost:")  # half a request doesn't buy more time
+            result["one too many is closed"] = closed_by_laze(crowd[-1])
+            result["another address gets in"] = ask("127.0.0.2") == b"HTTP/1.1 200"
+            result["silent ones are closed"] = all(closed_by_laze(s) for s in crowd)
+            result["then there is room again"] = ask(HOST) == b"HTTP/1.1 200"
+        except OSError as exc:
+            result["error"] = exc
+        finally:
+            for s in crowd:
+                s.close()
+            FakeIcon.made.click("Quit")
+
+    thread = threading.Thread(target=stranger)
+    thread.start()
+    errors = run_laze()
+    thread.join(10)
+    assert result == dict.fromkeys(["one too many is closed", "another address gets in",
+                                    "silent ones are closed", "then there is room again"], True)
+    assert errors == []
+
+
+def test_connections_lost_while_closing_free_their_place(run_laze, monkeypatch):
+    def already_gone(*_):
+        raise ConnectionResetError
+
+    monkeypatch.setattr(socket.socket, "shutdown", already_gone)
+    replies = []
+
+    def phone():
+        try:
+            for _ in range(main.MAX_PER_ADDRESS + 5):
+                for _ in range(100):
+                    with suppress(ConnectionRefusedError, TimeoutError):  # Laze is still starting
+                        s = socket.create_connection((HOST, run_laze.port), 1)
+                        break
+                    time.sleep(0.05)
+                with s:
+                    s.settimeout(3)
+                    s.sendall(b"GET / HTTP/1.1\r\nHost: laze\r\nConnection: close\r\n\r\n")
+                    replies.append(s.recv(12))
+        except OSError as exc:
+            replies.append(exc)
+        finally:
+            FakeIcon.made.click("Quit")
+
+    thread = threading.Thread(target=phone)
+    thread.start()
+    errors = run_laze()
+    thread.join(10)
+    assert replies == [b"HTTP/1.1 200"] * (main.MAX_PER_ADDRESS + 5)
+    assert errors == []
 
 
 def test_connections_cut_off_at_once_do_not_stop_new_ones(run_laze):
