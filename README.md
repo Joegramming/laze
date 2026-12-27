@@ -64,7 +64,7 @@ The zip has the page already built, so it needs Python but not Node.js. Most peo
 should use the setup file instead.
 
 1. Add the [firewall rule](#firewall-rule), before the first start.
-2. Download the zip named after the version, like `laze-1.4.0.zip`, from the
+2. Download the zip named after the version, like `laze-1.5.0.zip`, from the
    [latest release](https://github.com/Joegramming/laze/releases/latest). Don't use
    **Source code (zip)**: it needs Node.js.
 3. Right-click the zip, choose **Extract All**, and pick a folder you'll keep. Don't skip

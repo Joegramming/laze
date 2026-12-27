@@ -28,7 +28,7 @@ Not yet tested on a PC that never had Python. If Laze doesn't start on yours, pl
 [tell us](https://github.com/Joegramming/laze/issues).
 
 1. Open the [latest release](https://github.com/Joegramming/laze/releases/latest).
-2. Download the file that ends in `setup.exe`, like `laze-1.4.0-setup.exe`.
+2. Download the file that ends in `setup.exe`, like `laze-1.5.0-setup.exe`.
 3. Open it. If Windows warns you, see below.
 4. Choose **Yes** when Windows asks for permission. Laze needs it to install itself and
    to let your phone reach it.
