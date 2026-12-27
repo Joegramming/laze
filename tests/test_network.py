@@ -3,7 +3,7 @@ import ctypes
 import pytest
 
 from agent import main, network
-from agent.network import ETHERNET, WIFI, Route
+from agent.network import ETHERNET, WIFI, Route, address_changed
 
 VPN = Route("10.8.0.2", 5, 53, False)
 VPN_LIKE_ETHERNET = Route("10.8.0.3", 5, ETHERNET, False)
@@ -50,8 +50,44 @@ def test_still_refuses_a_public_address(lan_ip):
         lan_ip(PUBLIC)
 
 
+def test_no_network_means_no_address(monkeypatch):
+    def unreachable(*_):
+        raise OSError
+
+    monkeypatch.setattr(network.socket, "socket", unreachable)
+    assert network.current_ip() is None
+
+
 def test_windows_answers_with_the_layout_laze_expects():
     assert ctypes.sizeof(network.AdapterRow) == 1352  # MIB_IF_ROW2
     assert network.AdapterRow.type.offset == 1128 and network.AdapterRow.flags.offset == 1152
     for route in network.default_routes():  # empty when offline
         assert route.ip.count(".") == 3 and 0 < route.kind < 1000
+
+
+def test_a_changed_address_is_reported_once(tmp_path):
+    file = tmp_path / "last-address.txt"
+    answers = [address_changed(file, ip) for ip in ("10.0.0.5", "10.0.0.5", "10.0.0.6", "10.0.0.6")]
+    assert answers == [False, False, True, False]
+
+
+@pytest.mark.parametrize("damage", [b"", b"nonsense", b"\xff\xfe\x00", b"10.0.0.4 10.0.0.5", b"\x00\x00"])
+def test_a_damaged_address_file_is_replaced_without_a_warning(tmp_path, damage):
+    file = tmp_path / "last-address.txt"
+    file.write_bytes(damage)
+    assert not address_changed(file, "10.0.0.5")
+    assert file.read_text() == "10.0.0.5"
+
+
+def test_an_address_file_that_cannot_be_used_gives_no_warning(tmp_path, monkeypatch):
+    folder = tmp_path / "last-address.txt"
+    folder.mkdir()
+    assert not address_changed(folder, "10.0.0.5")
+
+    def refuse(*_, **__):
+        raise PermissionError
+
+    file = tmp_path / "read-only.txt"
+    file.write_text("10.0.0.4")
+    monkeypatch.setattr(network.Path, "write_text", refuse)
+    assert not address_changed(file, "10.0.0.5")  # it would otherwise warn at every start

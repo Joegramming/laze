@@ -26,8 +26,9 @@ from PIL import Image, ImageDraw
 from pystray._util import win32
 
 from agent import __version__
+from agent.network import address_changed, current_ip
 from agent.pairing import CODE_LIFETIME_S, Phone
-from agent.server import CONNECTED, PAIRING, PORT, remove_phone
+from agent.server import CONNECTED, LOOPBACK, PAIRING, PORT, remove_phone
 from agent.update import RELEASE_PAGE, newer_version
 
 START_LIMIT_S = 10
@@ -216,13 +217,26 @@ class Tray:
 
     def _open_first_window(self) -> None:
         damaged, phones, _ = self._ask(self._status())
+        # Not if the list is damaged: the warning is then still there once it is repaired.
+        changed = (not damaged and self._host != LOOPBACK
+                   and address_changed(self._log_file.with_name("last-address.txt"), self._host))
         if damaged or not phones:
             self._pair()
+        elif changed:
+            frame = self._open("Laze")
+            ttk.Label(frame, text="Your laptop's address changed. Scan again to reconnect your phone.").pack()
+            ttk.Button(frame, text="Pair a phone", command=self._pair).pack(pady=(10, 0))
 
     def _pair(self) -> None:
         damaged, before, _ = self._ask(self._status())
         if damaged:
             return self._explain_damage()
+        # Laze picks its address at startup, so a QR for one it has since lost can't work.
+        if self._host != LOOPBACK and (ip := current_ip()) != self._host:
+            ttk.Label(self._open("Pair a phone"), text=(
+                "Your laptop's address changed. If you trust this Wi-Fi, quit Laze and start it again." if ip else
+                "Your laptop isn't connected to a network. Connect to Wi-Fi, then try again.")).pack()
+            return
         link = self._ask(self._new_link())
         expires = time.monotonic() + CODE_LIFETIME_S
         png = io.BytesIO()

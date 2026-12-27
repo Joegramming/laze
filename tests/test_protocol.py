@@ -3,7 +3,7 @@ import json
 import pytest
 
 from agent.controllers.windows import WindowsController
-from agent.protocol import ACTIONS, LARGEST_VALUE, InvalidMessage, parse_auth, parse_message, parse_pair
+from agent.protocol import ACTIONS, VALUES, InvalidMessage, parse_auth, parse_message, parse_pair
 
 GOOD = {"type": "cmd", "id": "c-1", "action": "play_pause", "sent": 1.5}
 
@@ -11,13 +11,13 @@ GOOD = {"type": "cmd", "id": "c-1", "action": "play_pause", "sent": 1.5}
 SET = {"type": "cmd", "id": "c-1", "action": "set_volume", "value": 40, "sent": 1.5}
 
 
-@pytest.mark.parametrize("action", ACTIONS - LARGEST_VALUE.keys())
+@pytest.mark.parametrize("action", ACTIONS - VALUES.keys())
 def test_accepts_every_listed_action_and_the_controller_has_it(action):
     assert parse_message(json.dumps(GOOD | {"action": action})) == ("c-1", action, (), 1.5)
     assert callable(getattr(WindowsController, action))
 
 
-@pytest.mark.parametrize("action, largest", LARGEST_VALUE.items())
+@pytest.mark.parametrize("action, largest", [("set_volume", 100), ("seek_to", 86400)])
 def test_accepts_values_up_to_the_limit(action, largest):
     assert callable(getattr(WindowsController, action))
     for value in (0, 40, largest):
@@ -25,6 +25,24 @@ def test_accepts_values_up_to_the_limit(action, largest):
         assert parse_message(command) == ("c-1", action, (value,), 1.5)
     with pytest.raises(InvalidMessage):
         parse_message(json.dumps(SET | {"action": action, "value": largest + 1}))
+
+
+SKIPS = ["seek_back", "seek_forward"]
+
+
+@pytest.mark.parametrize("action", SKIPS)
+def test_skips_take_5_or_10_and_a_missing_length_means_5(action):
+    assert callable(getattr(WindowsController, action))
+    for value in (5, 10):
+        assert parse_message(json.dumps(SET | {"action": action, "value": value})).args == (value,)
+    assert parse_message(json.dumps(GOOD | {"action": action})).args == (5,)  # a page from before 1.5
+
+
+@pytest.mark.parametrize("action", SKIPS)
+@pytest.mark.parametrize("value", [0, 1, 6, 15, -5, -10, 5.0, 10.0, "5", "10", True, False, None, [5], {}, 1e999])
+def test_refuses_any_other_skip_length(action, value):
+    with pytest.raises(InvalidMessage):
+        parse_message(json.dumps(SET | {"action": action, "value": value}))
 
 
 @pytest.mark.parametrize("raw", [

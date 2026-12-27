@@ -241,3 +241,74 @@ test("a drag cut off by a lost connection is not finished later", () => {
   connection.sendNewest({ id: "c-3" });
   assert.equal(sockets[1].commands.length, 1);
 });
+
+test("after 10 seconds without a connection it asks for help, and failed retries don't hide that", () => {
+  sockets[0].drop();
+  mock.timers.tick(9999);
+  assert.ok(!statuses.includes("unreachable"));
+  mock.timers.tick(1);
+  assert.equal(statuses.at(-1), "unreachable");
+  const before = sockets.length;
+  for (let i = 0; i < 3; i++) {
+    mock.timers.tick(8000);
+    sockets.at(-1).drop();
+  }
+  assert.ok(sockets.length >= before + 2); // still retrying
+  assert.equal(statuses.at(-1), "unreachable");
+  assert.equal(statuses.filter((s) => s === "unreachable").length, 1);
+  mock.timers.tick(8000);
+  sockets.at(-1).accept();
+  assert.equal(statuses.at(-1), "online");
+});
+
+test("failed retries don't restart the 10 seconds", () => {
+  sockets[0].accept();
+  sockets[0].drop();
+  for (const wait of [500, 1000, 2000, 4000]) {
+    mock.timers.tick(wait);
+    sockets.at(-1).drop();
+  }
+  mock.timers.tick(2500);
+  assert.equal(statuses.at(-1), "unreachable");
+});
+
+test("each brief drop gets its own 10 seconds, so none asks for help", () => {
+  sockets[0].accept();
+  for (let i = 0; i < 5; i++) {
+    sockets.at(-1).drop();
+    mock.timers.tick(500);
+    pass(6000, false);
+    sockets.at(-1).accept();
+    pass(3000, true);
+  }
+  assert.ok(!statuses.includes("unreachable"));
+});
+
+test("coming back to the page starts a fresh 10 seconds", () => {
+  sockets[0].drop();
+  mock.timers.tick(9000);
+  show("hidden");
+  mock.timers.tick(600000);
+  assert.ok(!statuses.includes("unreachable")); // not counted in the background
+  show("visible");
+  mock.timers.tick(9999);
+  assert.ok(!statuses.includes("unreachable"));
+  mock.timers.tick(1);
+  assert.equal(statuses.at(-1), "unreachable");
+  show("hidden");
+  assert.equal(statuses.at(-1), "offline"); // so unlocking doesn't flash the old message
+});
+
+test("a refused phone, or a laptop that can't read its list, never asks for help", () => {
+  sockets[0].drop(4503);
+  for (let i = 0; i < 5; i++) {
+    mock.timers.tick(8000);
+    sockets.at(-1).drop(4503);
+  }
+  assert.ok(statuses.every((s) => s === "unavailable"));
+  mock.timers.tick(8000);
+  sockets.at(-1).drop(4401);
+  mock.timers.tick(60000);
+  assert.equal(statuses.at(-1), "refused");
+  assert.ok(!statuses.includes("unreachable"));
+});

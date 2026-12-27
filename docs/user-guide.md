@@ -28,7 +28,7 @@ Not yet tested on a PC that never had Python. If Laze doesn't start on yours, pl
 [tell us](https://github.com/Joegramming/laze/issues).
 
 1. Open the [latest release](https://github.com/Joegramming/laze/releases/latest).
-2. Download the file that ends in `setup.exe`, like `laze-1.4.0-setup.exe`.
+2. Download the file that ends in `setup.exe`, like `laze-1.5.0-setup.exe`.
 3. Open it. If Windows warns you, see below.
 4. Choose **Yes** when Windows asks for permission. Laze needs it to install itself and
    to let your phone reach it.
@@ -66,6 +66,10 @@ To pair another phone, right-click the moon and choose **Pair a phone**.
 2. Play something on the laptop.
 3. Open your bookmark on the phone. You don't need to pair again.
 
+The skip buttons move 5 seconds. To make them move 10, tap **Skip: 5s** at the top right of
+the page. Tap it again to go back. Each phone remembers its own choice. If your laptop's
+address changes and you pair again, the choice goes back to 5.
+
 Right-click the moon to pair or remove a phone, open the log, or quit.
 
 If two tabs in one browser are playing, Laze can control only one of them. Windows
@@ -101,13 +105,30 @@ Wi-Fi, so read [Staying safe](#staying-safe).
 
 ## Fix a problem
 
+**The page says "Can't reach your laptop".** The phone has had no connection for about
+10 seconds. Wake the laptop, check that the moon is near the clock, and check that both are
+on the same Wi-Fi. The phone keeps trying, and the message goes away when it connects. If it
+doesn't, choose **Pair a phone** on the laptop and scan again.
+
 **The page doesn't open on your phone.** Check that the moon is near the clock, and that
 your phone and laptop are on the same Wi-Fi, not a guest one. Then try the steps below.
 
 **It worked before, and now the page doesn't open.** Your laptop's address on the Wi-Fi
-may have changed. Quit Laze and start it again. Then choose **Pair a phone**, and make a
-new bookmark. To stop this from happening again, look for "reserve address" in your
-router's settings.
+may have changed. Laze looks for this when it starts.
+
+1. If you were on another Wi-Fi and are now back on your usual one, try your old bookmark
+   first. It may work again.
+2. Quit Laze and start it again. If the address changed, Laze tells you once.
+3. Choose **Pair a phone**, and scan the QR code.
+4. When the buttons appear, make a new bookmark. The old one no longer works.
+
+You don't need to remove your phone first. It gets a new number, and the old one stays in
+**Remove a phone** until you remove it.
+
+If the address changes while Laze is running, **Pair a phone** tells you to quit Laze and
+start it again. Do that only on Wi-Fi you trust.
+
+To stop this from happening again, look for "reserve address" in your router's settings.
 
 **You use a VPN on the laptop.** Some VPNs block other devices on your Wi-Fi. Turn on the
 VPN's "allow local network" setting, or turn the VPN off. Then quit Laze and start it

@@ -206,23 +206,25 @@ async def test_media_key_when_no_player_is_listed(keys, action, key):
 
 async def test_seek_without_a_player_presses_nothing(keys):
     with pytest.raises(ActionFailed):
-        await control(FakeManager()).seek_forward()
+        await control(FakeManager()).seek_forward(5)
     assert keys == []
 
 
-ALL = ["play_pause", "next", "previous", "seek_back", "seek_forward"]
+ALL = [("play_pause",), ("next",), ("previous",), ("seek_back", 5), ("seek_forward", 10)]
 
 
-@pytest.mark.parametrize("action", ALL)
-async def test_working_action_is_confirmed(action):
-    await (await getattr(control(FakeManager(FakeSession("Brave"))), action)())
+@pytest.mark.parametrize("command", ALL)
+async def test_working_action_is_confirmed(command):
+    action, *args = command
+    await (await getattr(control(FakeManager(FakeSession("Brave"))), action)(*args))
 
 
-@pytest.mark.parametrize("action", ALL)
-async def test_accepted_but_nothing_changed_is_an_error(action, keys):
+@pytest.mark.parametrize("command", ALL)
+async def test_accepted_but_nothing_changed_is_an_error(command, keys):
+    action, *args = command
     youtube = FakeSession("Brave")
     youtube.accepts = False
-    confirmation = await getattr(control(FakeManager(youtube)), action)()
+    confirmation = await getattr(control(FakeManager(youtube)), action)(*args)
     with pytest.raises(ActionFailed, match="nothing changed"):
         await confirmation
     assert keys == []
@@ -237,7 +239,7 @@ async def test_unavailable_action_says_so_and_sends_nothing(action, control_name
     laze = control(FakeManager(youtube))
     assert laze.state()[action.split("_")[0]] is False
     with pytest.raises(ActionFailed, match="isn't available"):
-        await getattr(laze, action)()
+        await getattr(laze, action)(*[5] if action == "seek_forward" else [])
     assert (youtube.title, youtube.position, keys) == ("one", timedelta(seconds=60), [])
 
 
@@ -250,13 +252,13 @@ async def test_seek_counts_time_since_the_last_report_and_stays_inside_the_video
     youtube = FakeSession("Brave")
     youtube.updated -= timedelta(seconds=30)  # so playback is really at 90
     laze = control(FakeManager(youtube))
-    await (await laze.seek_forward())
+    await (await laze.seek_forward(5))
     assert abs(youtube.position - timedelta(seconds=95)) < timedelta(seconds=1)
     youtube.position = timedelta(seconds=195)
-    await (await laze.seek_forward())
+    await (await laze.seek_forward(5))
     assert youtube.position == timedelta(seconds=200)
     youtube.position = timedelta(seconds=4)
-    await (await laze.seek_back())
+    await (await laze.seek_back(5))
     assert youtube.position == timedelta(0)
 
 
@@ -270,14 +272,17 @@ async def test_quick_skips_add_up_before_windows_reports_them():
 
     youtube.try_change_playback_position_async = slow
     laze = control(FakeManager(youtube))
-    checks = [asyncio.create_task(await laze.seek_forward()) for _ in range(3)]
-    checks.append(asyncio.create_task(await laze.seek_back()))
+    checks = [asyncio.create_task(await laze.seek_forward(5)) for _ in range(3)]
+    checks.append(asyncio.create_task(await laze.seek_back(5)))
     assert asked == [65, 70, 75, 70]
+    checks.append(asyncio.create_task(await laze.seek_forward(10)))  # mixed lengths too
+    checks.append(asyncio.create_task(await laze.seek_back(10)))
+    assert asked[4:] == [80, 70]
     await asyncio.sleep(0.02)
     youtube.position, youtube.updated = timedelta(seconds=70), datetime.now(UTC)
     await asyncio.gather(*checks)
     youtube.position = timedelta(seconds=20)  # moved on the laptop afterwards
-    (await laze.seek_forward()).close()
+    (await laze.seek_forward(5)).close()
     assert asked[-1] == 25
 
 
@@ -286,9 +291,9 @@ async def test_a_failed_skip_is_not_counted_by_the_next_one():
     youtube.accepts = False
     laze = control(FakeManager(youtube))
     with pytest.raises(ActionFailed, match="nothing changed"):
-        await (await laze.seek_forward())
+        await (await laze.seek_forward(5))
     youtube.accepts = True
-    await (await laze.seek_forward())
+    await (await laze.seek_forward(5))
     assert youtube.position == timedelta(seconds=65)
 
 
@@ -299,7 +304,7 @@ async def test_normal_playback_does_not_look_like_a_skip(monkeypatch):
     info = youtube.get_playback_info
     youtube.get_playback_info = lambda: SimpleNamespace(**vars(info()) | {"playback_rate": 16})
     with pytest.raises(ActionFailed, match="nothing changed"):
-        await (await control(FakeManager(youtube)).seek_forward())
+        await (await control(FakeManager(youtube)).seek_forward(5))
 
 
 async def test_a_change_on_the_laptop_is_announced():

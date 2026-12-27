@@ -5,10 +5,12 @@ const REPLY_TIMEOUT_MS = 4000;
 const PING_EVERY_MS = 2000;
 const SILENCE_MS = 7000; // long enough that one slow reply is not a lost connection
 const REOPEN_SILENCE_MS = 3000;
+const UNREACHABLE_MS = 10000; // without a connection, before the page asks for help
 const CLOSE_NOT_PAIRED = 4401;
 const CLOSE_UNAVAILABLE = 4503;
 
-export type Status = "online" | "offline" | "refused" | "unavailable";
+/** "unreachable" is "offline" for so long that it probably won't fix itself. */
+export type Status = "online" | "offline" | "unreachable" | "refused" | "unavailable";
 
 /** What the laptop says is true now, never what we guess after a tap. */
 export type LaptopState = {
@@ -54,6 +56,8 @@ export function connect(
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  let graceTimer: ReturnType<typeof setTimeout> | undefined; // set from the drop until we connect
+  let unreachable = false;
   // Both read when the laptop last answered. The phone side is a stopwatch, not its clock,
   // so a clock that is wrong, or gets corrected, changes nothing.
   let clock = { laptop: 0, phone: 0 };
@@ -75,6 +79,7 @@ export function connect(
         clearTimeout(openTimer);
         ready = true;
         failures = 0;
+        stopGrace();
         onStatus("online");
         if (document.visibilityState === "visible") startPinging(SILENCE_MS);
       } else if (msg.type === "pong") {
@@ -104,6 +109,21 @@ export function connect(
   function stopPinging() {
     clearInterval(pingTimer);
     clearTimeout(silenceTimer);
+  }
+
+  /** Failed retries call this too, and must not restart the wait. */
+  function startGrace() {
+    if (document.visibilityState !== "visible") return; // wake() starts it on return
+    graceTimer ??= setTimeout(() => {
+      unreachable = true;
+      onStatus("unreachable");
+    }, UNREACHABLE_MS);
+  }
+
+  function stopGrace() {
+    clearTimeout(graceTimer);
+    graceTimer = undefined;
+    unreachable = false;
   }
 
   function answered(id: string) {
@@ -150,7 +170,13 @@ export function connect(
     stopPinging();
     clearTimeout(openTimer);
     s.close();
-    onStatus(code === CLOSE_UNAVAILABLE ? "unavailable" : "offline");
+    if (code === CLOSE_UNAVAILABLE) {
+      stopGrace(); // it was reached
+      onStatus("unavailable");
+    } else {
+      startGrace();
+      if (!unreachable) onStatus("offline");
+    }
     if (unanswered.size) {
       forgetUnanswered();
       onMessage({ type: "error", code: "lost", message: "No answer from your laptop. Reconnecting…" });
@@ -160,6 +186,11 @@ export function connect(
 
   // Phones pause timers in the background, so stop checking there and check at once on return.
   function wake() {
+    if (!ready) {
+      if (unreachable) onStatus("offline"); // so unlocking the phone doesn't flash the old message
+      stopGrace();
+      startGrace();
+    }
     if (document.visibilityState !== "visible") {
       stopPinging();
     } else if (socket === null) {
@@ -176,6 +207,7 @@ export function connect(
     clearTimeout(retryTimer);
     clearTimeout(openTimer);
     stopPinging();
+    stopGrace();
     const s = socket;
     socket = null;
     ready = false;
@@ -185,6 +217,7 @@ export function connect(
 
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", wake);
+  startGrace();
   open();
 
   return { send, sendNewest, close };
