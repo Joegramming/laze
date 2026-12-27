@@ -26,8 +26,9 @@ from PIL import Image, ImageDraw
 from pystray._util import win32
 
 from agent import __version__
+from agent.network import address_changed
 from agent.pairing import CODE_LIFETIME_S, Phone
-from agent.server import CONNECTED, PAIRING, PORT, remove_phone
+from agent.server import CONNECTED, LOOPBACK, PAIRING, PORT, remove_phone
 from agent.update import RELEASE_PAGE, newer_version
 
 START_LIMIT_S = 10
@@ -216,8 +217,15 @@ class Tray:
 
     def _open_first_window(self) -> None:
         damaged, phones, _ = self._ask(self._status())
+        # Not if the list is damaged: the warning is then still there once it is repaired.
+        changed = (not damaged and self._host != LOOPBACK
+                   and address_changed(self._log_file.with_name("last-address.txt"), self._host))
         if damaged or not phones:
             self._pair()
+        elif changed:
+            frame = self._open("Laze")
+            ttk.Label(frame, text="Your laptop's address changed. Scan again to reconnect your phone.").pack()
+            ttk.Button(frame, text="Pair a phone", command=self._pair).pack(pady=(10, 0))
 
     def _pair(self) -> None:
         damaged, before, _ = self._ask(self._status())

@@ -105,9 +105,18 @@ Wi-Fi, so read [Staying safe](#staying-safe).
 your phone and laptop are on the same Wi-Fi, not a guest one. Then try the steps below.
 
 **It worked before, and now the page doesn't open.** Your laptop's address on the Wi-Fi
-may have changed. Quit Laze and start it again. Then choose **Pair a phone**, and make a
-new bookmark. To stop this from happening again, look for "reserve address" in your
-router's settings.
+may have changed. Laze looks for this when it starts.
+
+1. If you were on another Wi-Fi and are now back on your usual one, try your old bookmark
+   first. It may work again.
+2. Quit Laze and start it again. If the address changed, Laze tells you once.
+3. Choose **Pair a phone**, and scan the QR code.
+4. When the buttons appear, make a new bookmark. The old one no longer works.
+
+You don't need to remove your phone first. It gets a new number, and the old one stays in
+**Remove a phone** until you remove it.
+
+To stop this from happening again, look for "reserve address" in your router's settings.
 
 **You use a VPN on the laptop.** Some VPNs block other devices on your Wi-Fi. Turn on the
 VPN's "allow local network" setting, or turn the VPN off. Then quit Laze and start it

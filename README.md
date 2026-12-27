@@ -38,9 +38,9 @@ app.
 | `agent/update.py` | Looks for a newer version on GitHub |
 | `laze.spec`, `installer.iss` | Build `Laze.exe` and the setup file |
 
-The paired phones and the log are in `%LOCALAPPDATA%\Laze`. [design-v1.md](design-v1.md)
-is the original plan, and [docs/packaging-plan.md](docs/packaging-plan.md) explains the
-installer.
+The paired phones, the log and the laptop's last address (`last-address.txt`) are in
+`%LOCALAPPDATA%\Laze`. [design-v1.md](design-v1.md) is the original plan, and
+[docs/packaging-plan.md](docs/packaging-plan.md) explains the installer.
 
 ## Run from source
 

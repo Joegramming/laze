@@ -1,14 +1,17 @@
 """Ask Windows which adapters lead out of the laptop, to tell real Wi-Fi from a VPN."""
 import ctypes
+import logging
 import socket
 from ctypes import wintypes
 from ipaddress import ip_address
+from pathlib import Path
 from typing import NamedTuple
 
 ETHERNET, WIFI = 6, 71  # Windows' numbers for adapter types
 BUFFER_TOO_SMALL = 122
 
 iphlpapi = ctypes.WinDLL("iphlpapi")
+log = logging.getLogger(__name__)
 
 
 class Route(NamedTuple):
@@ -67,3 +70,18 @@ def home_ip() -> str | None:
     real = [route for route in default_routes()
             if route.hardware and route.kind in (ETHERNET, WIFI) and ip_address(route.ip).is_private]
     return min(real, key=lambda route: route.cost).ip if real else None
+
+
+def address_changed(file: Path, ip: str) -> bool:
+    """Save the laptop's address. True if a different one was saved before. A problem with the file means False."""
+    try:
+        old = file.read_text(encoding="utf-8").strip()
+        ip_address(old)  # anything else is a damaged file
+    except (OSError, ValueError):
+        old = ip
+    try:
+        file.write_text(ip, encoding="utf-8")
+    except OSError as exc:
+        log.warning("couldn't save the laptop's address: %s", exc)
+        return False  # else the warning would come back at every start
+    return old != ip
