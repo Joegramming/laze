@@ -101,6 +101,11 @@ Wi-Fi, so read [Staying safe](#staying-safe).
 
 ## Fix a problem
 
+**The page says "Can't reach your laptop".** The phone has had no connection for about
+10 seconds. Wake the laptop, check that the moon is near the clock, and check that both are
+on the same Wi-Fi. The phone keeps trying, and the message goes away when it connects. If it
+doesn't, choose **Pair a phone** on the laptop and scan again.
+
 **The page doesn't open on your phone.** Check that the moon is near the clock, and that
 your phone and laptop are on the same Wi-Fi, not a guest one. Then try the steps below.
 

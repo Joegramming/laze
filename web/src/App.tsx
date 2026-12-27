@@ -107,9 +107,18 @@ export default function App() {
     <main className={online ? "" : "offline"}>
       {/* Before the first connection there is no artist to put a message under. */}
       <p className="connection" role="status">
-        {(!laptop && message) || (status === "online" ? "Connected" : "Reconnecting…")}
+        {(!laptop && message) || (status === "online" ? "Connected" : laptop ? "Reconnecting…" : "Connecting…")}
       </p>
-      {laptop && <NowPlaying key={laptop.title} laptop={laptop} disabled={!online || !laptop.seek}
+      {/* In place of the title and time bar: under a long title it would push the volume row into the buttons. */}
+      {status === "unreachable" ? (
+        <div className="now" role="alert">
+          <h1>Can't reach your laptop.</h1>
+          <p className="message">
+            Check that it's awake, Laze is running, and both are on the same Wi-Fi. If it still
+            doesn't work, choose Pair a phone on the laptop and scan again.
+          </p>
+        </div>
+      ) : laptop && <NowPlaying key={laptop.title} laptop={laptop} disabled={!online || !laptop.seek}
         onSeek={(seconds) => run("seek_to", seconds)}
         onStep={(up) => run(up ? "seek_forward" : "seek_back")}>
         <p className="message" role="status">{message}</p>
