@@ -6,8 +6,9 @@ ACTIONS = frozenset({
     "play_pause", "next", "previous", "seek_back", "seek_forward", "seek_to",
     "set_volume", "volume_up", "volume_down", "mute", "unmute",
 })
-# These take a whole number from 0 up to this. The rest take nothing.
-LARGEST_VALUE = {"set_volume": 100, "seek_to": 24 * 60 * 60}  # percent, seconds
+SKIPS = ("seek_back", "seek_forward")
+# These take one of these whole numbers. The rest take nothing.
+VALUES = {"set_volume": range(101), "seek_to": range(24 * 60 * 60 + 1)} | dict.fromkeys(SKIPS, (5, 10))  # percent, seconds
 MAX_ID_LENGTH = 64
 
 
@@ -71,8 +72,10 @@ def parse_message(raw: str) -> Command | None:
     action = msg.get("action")
     if not isinstance(action, str) or action not in ACTIONS:
         raise InvalidMessage("unknown action")
-    largest = LARGEST_VALUE.get(action)
-    _require(msg, "type", "id", "action", "sent", *(["value"] if largest else []))
+    if action in SKIPS:
+        msg.setdefault("value", 5)  # a page left open from before 1.5 sends none
+    allowed = VALUES.get(action)
+    _require(msg, "type", "id", "action", "sent", *(["value"] if allowed else []))
     if msg["type"] != "cmd":
         raise InvalidMessage("unknown message type")
     if not isinstance(msg["id"], str) or not 1 <= len(msg["id"]) <= MAX_ID_LENGTH:
@@ -80,8 +83,8 @@ def parse_message(raw: str) -> Command | None:
     # type(), not isinstance(): True counts as an int in Python.
     if type(msg["sent"]) not in (int, float):
         raise InvalidMessage("sent must be a number")
-    if largest is None:
+    if allowed is None:
         return Command(msg["id"], action, (), msg["sent"])
-    if type(msg["value"]) is not int or not 0 <= msg["value"] <= largest:
-        raise InvalidMessage(f"value must be a whole number from 0 to {largest}")
+    if type(msg["value"]) is not int or msg["value"] not in allowed:
+        raise InvalidMessage("value not allowed")
     return Command(msg["id"], action, (msg["value"],), msg["sent"])

@@ -20,7 +20,6 @@ VK_MEDIA_NEXT = 0xB0
 VK_MEDIA_PREVIOUS = 0xB1
 VK_MEDIA_PLAY_PAUSE = 0xB3
 KEYEVENTF_KEYUP = 0x0002
-SEEK_STEP = timedelta(seconds=5)
 VOLUME_STEP = 5
 CONFIRM_TIMEOUT_S = 3
 MAX_TEXT = 200  # titles come from websites, so they can be any length
@@ -147,11 +146,11 @@ class WindowsController:
             raise ActionFailed("Previous isn't available for this video")
         return await self._skip("Previous", player, player.session.try_skip_previous_async)
 
-    async def seek_back(self) -> Confirmation:
-        return await self._seek(lambda position: position - SEEK_STEP)
+    async def seek_back(self, seconds: int) -> Confirmation:
+        return await self._seek(lambda position: position - timedelta(seconds=seconds))
 
-    async def seek_forward(self) -> Confirmation:
-        return await self._seek(lambda position: position + SEEK_STEP)
+    async def seek_forward(self, seconds: int) -> Confirmation:
+        return await self._seek(lambda position: position + timedelta(seconds=seconds))
 
     async def seek_to(self, seconds: int) -> Confirmation:
         return await self._seek(lambda _: timedelta(seconds=seconds))

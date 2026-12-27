@@ -66,6 +66,10 @@ To pair another phone, right-click the moon and choose **Pair a phone**.
 2. Play something on the laptop.
 3. Open your bookmark on the phone. You don't need to pair again.
 
+The skip buttons move 5 seconds. To make them move 10, tap **Skip: 5s** at the top right of
+the page. Tap it again to go back. Each phone remembers its own choice. If your laptop's
+address changes and you pair again, the choice goes back to 5.
+
 Right-click the moon to pair or remove a phone, open the log, or quit.
 
 If two tabs in one browser are playing, Laze can control only one of them. Windows
