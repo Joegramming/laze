@@ -116,6 +116,9 @@ may have changed. Laze looks for this when it starts.
 You don't need to remove your phone first. It gets a new number, and the old one stays in
 **Remove a phone** until you remove it.
 
+If the address changes while Laze is running, **Pair a phone** tells you to quit Laze and
+start it again. Do that only on Wi-Fi you trust.
+
 To stop this from happening again, look for "reserve address" in your router's settings.
 
 **You use a VPN on the laptop.** Some VPNs block other devices on your Wi-Fi. Turn on the

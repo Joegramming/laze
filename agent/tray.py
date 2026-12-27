@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw
 from pystray._util import win32
 
 from agent import __version__
-from agent.network import address_changed
+from agent.network import address_changed, current_ip
 from agent.pairing import CODE_LIFETIME_S, Phone
 from agent.server import CONNECTED, LOOPBACK, PAIRING, PORT, remove_phone
 from agent.update import RELEASE_PAGE, newer_version
@@ -231,6 +231,12 @@ class Tray:
         damaged, before, _ = self._ask(self._status())
         if damaged:
             return self._explain_damage()
+        # Laze picks its address at startup, so a QR for one it has since lost can't work.
+        if self._host != LOOPBACK and (ip := current_ip()) != self._host:
+            ttk.Label(self._open("Pair a phone"), text=(
+                "Your laptop's address changed. If you trust this Wi-Fi, quit Laze and start it again." if ip else
+                "Your laptop isn't connected to a network. Connect to Wi-Fi, then try again.")).pack()
+            return
         link = self._ask(self._new_link())
         expires = time.monotonic() + CODE_LIFETIME_S
         png = io.BytesIO()

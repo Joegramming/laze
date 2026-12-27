@@ -104,6 +104,7 @@ async def start(aiohttp_client, pairing, tmp_path, monkeypatch, dialogs):
         return client, trays[-1]
 
     monkeypatch.setattr(Tray, "quit", lambda self: None)
+    monkeypatch.setattr(tray, "current_ip", lambda: ADDRESS)
     yield start
     for t in trays:
         await asyncio.to_thread(t.close)
@@ -209,6 +210,7 @@ async def test_a_changed_address_warns_once_and_opens_the_qr(start, pairing, tmp
     await press(t, "Pair a phone")
     await wait_for_text(t, f"http://{ADDRESS}:")
     assert saved.read_text() == ADDRESS and pairing.path.read_bytes() == before
+    await asyncio.to_thread(t.close)  # first: Tk's quit signal is shared by the whole process
     _, again = await start(ADDRESS)
     assert await texts(again) == []
 
@@ -236,6 +238,30 @@ async def test_a_damaged_phone_list_keeps_the_address_warning_for_later(start, p
     _, t = await start(ADDRESS)
     assert await texts(t) == [] and len(dialogs.asked) == 1
     assert saved.read_text() == OLD_ADDRESS
+
+
+@pytest.mark.parametrize("now, message", [
+    ("10.0.0.6", "Your laptop's address changed. If you trust this Wi-Fi, quit Laze and start it again."),
+    (None, "Your laptop isn't connected to a network. Connect to Wi-Fi, then try again.")])
+async def test_no_qr_that_cannot_work(start, pairing, monkeypatch, dialogs, now, message):
+    client, t = await start(ADDRESS)
+    link = await wait_for_text(t, "#code=")
+    monkeypatch.setattr(tray, "current_ip", lambda: now)
+    await press(t, "New QR")  # the same check as Pair a phone
+    await wait_for_text(t, message)
+    assert not [text for text in await texts(t) if "#code=" in text]
+    assert (await redeem(client, link)).status == 403  # the old QR can't be used either
+    assert t.error is None and dialogs.errors == []
+
+    monkeypatch.setattr(tray, "current_ip", lambda: ADDRESS)  # back on the same network
+    FakeIcon.made.click("Pair a phone")
+    await wait_for_text(t, f"http://{ADDRESS}:")
+
+
+async def test_local_can_pair_without_a_network(start, monkeypatch):
+    monkeypatch.setattr(tray, "current_ip", lambda: None)
+    _, t = await start()
+    await wait_for_text(t, "#code=")
 
 
 async def test_removing_a_phone_cuts_its_live_connection_at_once(start, pairing, dialogs):
@@ -395,6 +421,7 @@ def test_the_address_is_saved_in_the_folder_the_uninstaller_deletes(run_laze, mo
     saved = run_laze.devices.with_name("last-address.txt")
     monkeypatch.setattr(main.sys, "argv", ["laze"])
     monkeypatch.setattr(main, "lan_ip", lambda: address)
+    monkeypatch.setattr(tray, "current_ip", lambda: address)
 
     def quit_once_saved():
         for _ in range(100):

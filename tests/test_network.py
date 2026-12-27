@@ -50,6 +50,14 @@ def test_still_refuses_a_public_address(lan_ip):
         lan_ip(PUBLIC)
 
 
+def test_no_network_means_no_address(monkeypatch):
+    def unreachable(*_):
+        raise OSError
+
+    monkeypatch.setattr(network.socket, "socket", unreachable)
+    assert network.current_ip() is None
+
+
 def test_windows_answers_with_the_layout_laze_expects():
     assert ctypes.sizeof(network.AdapterRow) == 1352  # MIB_IF_ROW2
     assert network.AdapterRow.type.offset == 1128 and network.AdapterRow.flags.offset == 1152

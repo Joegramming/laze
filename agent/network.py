@@ -72,6 +72,17 @@ def home_ip() -> str | None:
     return min(real, key=lambda route: route.cost).ip if real else None
 
 
+def current_ip() -> str | None:
+    """The laptop's own address on its Wi-Fi or Ethernet, or else on the network it uses by default. None: no network."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # UDP: picks a route, sends nothing
+            default = s.getsockname()[0]
+    except OSError:
+        return None
+    return home_ip() or default  # with a VPN on, the default is the VPN, which the phone can't reach
+
+
 def address_changed(file: Path, ip: str) -> bool:
     """Save the laptop's address. True if a different one was saved before. A problem with the file means False."""
     try:
